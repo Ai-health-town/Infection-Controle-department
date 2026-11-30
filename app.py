@@ -1658,7 +1658,8 @@ with st.sidebar:
 with st.sidebar:
     workspace = st.radio("مساحة العمل", ["التقارير الأسبوعية", "نبض الوقاية | الخطة التشغيلية 2027"], key="ipc_workspace")
 if workspace == "نبض الوقاية | الخطة التشغيلية 2027":
-    from operational_plan_2027 import render_operational_plan
+    from operational_plan_2027 import render_operational_plan, IPC_RELEASE
+    st.sidebar.caption("نبض الوقاية · الإصدار " + IPC_RELEASE)
     render_operational_plan(get_db_connection, current_user)
     st.stop()
 
