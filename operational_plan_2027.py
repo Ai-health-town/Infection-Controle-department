@@ -177,6 +177,70 @@ def render_operational_plan(connect,user):
         overdue=[(p,q) for p,q,v in ms if v.get("status")!="مكتمل" and datetime.date(2027,q*3,calendar.monthrange(2027,q*3)[1])<datetime.date.today()]
         st.write(f"المعالم المتأخرة: {len(overdue)} | مؤشرات بلا نتيجة ربعية: {7-measured}")
         st.caption("عدد الفجوات يقتصر على المؤشرات ذات نتيجة ومستهدف قابلين للمقارنة.")
+        # Operational command center: make work due and actual coverage visible separately.
+        st.subheader("غرفة العمليات | ما الذي يحتاج قراراً؟")
+        today=datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=3))).date()
+        actionable=[]
+        for k in KPIS:
+            x=cfg(k);a=quarter(k,q);previous=quarter(k,q-1) if q>1 else None
+            t=qtargets(x,k[6])[q-1];n=x.get("n")
+            bad=status(k,q).startswith("🔴")
+            worsening=previous is not None and a is not None and (a<previous if k[6]=="up" else a>previous)
+            national_gap=a is not None and n is not None and ("QFR" in k[2] or "SOF" in k[2]) and (a<n if k[6]=="up" else a>n)
+            car=get(f"car:{k[0]}:{q}")
+            reasons=[]
+            if bad:reasons.append("فجوة المستهدف")
+            if worsening:reasons.append("تراجع عن الربع السابق")
+            if national_gap:reasons.append("فجوة الالتزام الوطني")
+            if reasons:
+                actionable.append({"المؤشر":k[4],"الملاحظة":"؛ ".join(reasons),"المالك المقترح":next(g[3] for g in GOALS if g[0]==k[5]),"الإجراء التصحيحي":car.get("status") or "غير مسجل","موعد التصحيح":car.get("due","—")})
+        risk_rows=[]
+        for rid,project,title,prob,impact,mitigation,owner in RISKS:
+            v=get("risk:"+rid);score=v.get("prob",prob)*v.get("impact",impact)
+            if not v.get("closed") and score>=15:
+                risk_rows.append({"الخطر":title,"الدرجة":score,"المبادرة":project,"المالك":owner,"المعالجة":mitigation})
+        overdue_cars=[]
+        for k in KPIS:
+            for i in range(1,5):
+                v=get(f"car:{k[0]}:{i}")
+                if v.get("due") and v.get("status")!="مغلق":
+                    try:
+                        if datetime.date.fromisoformat(v["due"])<today:overdue_cars.append({"المؤشر":k[4],"الربع":i,"الإجراء":v.get("action",""),"المالك":v.get("owner",""),"الموعد":v["due"]})
+                    except ValueError:pass
+        c=st.columns(3)
+        c[0].metric("تنبيهات أداء الربع",len(actionable))
+        c[1].metric("مخاطر مرتفعة مفتوحة",len(risk_rows))
+        c[2].metric("تصحيحات متأخرة",len(overdue_cars))
+        st.caption("درجة الخطر المرتفع 15 من 25: حد تشغيلي مقترح. لا يعتبر غياب القياس أداءً سليماً.")
+        if actionable:st.dataframe(actionable,use_container_width=True,hide_index=True)
+        if risk_rows:
+            with st.expander("المخاطر المرتفعة المفتوحة"):
+                st.dataframe(sorted(risk_rows,key=lambda v:v["الدرجة"],reverse=True),use_container_width=True,hide_index=True)
+        if overdue_cars:
+            with st.expander("الإجراءات التصحيحية المتأخرة"):
+                st.dataframe(overdue_cars,use_container_width=True,hide_index=True)
+        st.subheader("خريطة الإنجاز الربعية")
+        progress=[]
+        for p in PROJECTS:
+            row={"المبادرة":p[0]+" · "+p[2],"المالك":p[3]}
+            for i in range(1,5):
+                v=get(f"milestone:{p[0]}:{i}")
+                state=v.get("status","لم يبدأ")
+                due=datetime.date(2027,i*3,calendar.monthrange(2027,i*3)[1])
+                row[f"Q{i}"]="✅ مكتمل" if state=="مكتمل" else ("🔴 متأخر" if due<today else ("🟠 متعثر" if state=="متعثر" else ("🔵 جارٍ" if state=="جارٍ" else "⚪ لم يبدأ")))
+            progress.append(row)
+        st.dataframe(progress,use_container_width=True,hide_index=True)
+        st.subheader("اكتمال الرصد الشهري | 84 خانة قياس")
+        coverage=[]
+        for k in KPIS:
+            row={"المؤشر":k[4]}
+            for m in range(1,13):
+                a=result(k,[m],str(m))
+                due=datetime.date(2027,m,calendar.monthrange(2027,m)[1])
+                row[str(m)]=fmt(a) if a is not None else ("— لم ترد نتيجة" if due<today else "غير مستحق بعد")
+            coverage.append(row)
+        st.caption("الاستحقاق هنا نهاية الشهر لأغراض المتابعة الداخلية، وليس موعد الإبلاغ التنظيمي. قد تختلف دورية المؤشر حسب بطاقته.")
+        st.dataframe(coverage,use_container_width=True,hide_index=True)
     elif page=="الأهداف والمبادرات":
         st.subheader("خريطة الأهداف الاستراتيجية والتشغيلية")
         st.caption("المرجع الجامع المقترح SO-01: الجودة والسلامة / خفض العدوى وتحسين الممارسات. النص الاستراتيجي النهائي يحتاج اعتماد التجمع. الأولوية المقترحة: عالية.")
