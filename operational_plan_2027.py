@@ -3,7 +3,7 @@
 import streamlit as st
 import json, csv, io, math, datetime, calendar, zipfile
 
-IPC_RELEASE = "2026.11.30-r4"
+IPC_RELEASE = "2026.11.30-r5"
 from html import escape
 
 KPIS = [
@@ -179,6 +179,20 @@ def render_operational_plan(connect,user):
         if a is None:return "⚪ لا بيانات"
         if t is None:return "⚪ دون مستهدف"
         return "🟢 محقق" if (a>=t if direction(k)=="up" else a<=t) else "🔴 فجوة"
+    def readiness_checks():
+        strategic=get("strategic:SO-01")
+        reviews=get("readiness:review")
+        linked=all(any(p[1]==g[0] for p in PROJECTS) and bool(g[1]) for g in GOALS)
+        resource_count=sum(bool(get("resource:"+p[0]).get("qty")) and bool(get("resource:"+p[0]).get("funding")) for p in PROJECTS)
+        return [
+            ("النص الاستراتيجي ومصدره",all(strategic.get(v) for v in ("source","wording","doc"))),
+            ("ربط الأهداف والمؤشرات والمبادرات",linked and bool(reviews.get("links"))),
+            ("خطوط الأساس والمستهدفات والمسارات الربعية",all(ready_for_approval(k) for k in KPIS)),
+            ("ملاك المبادرات والمخرجات والمعالم",bool(reviews.get("projects"))),
+            ("الموارد والمواءمة المالية",resource_count==len(PROJECTS) and bool(reviews.get("financial"))),
+            ("معالجة المخاطر المرتفعة",bool(reviews.get("risks"))),
+            ("محضر المراجعة الداخلية",bool(reviews.get("evidence")))
+        ]
     def milestones():
         return [(p,q,get(f"milestone:{p[0]}:{q}")) for p in PROJECTS for q in range(1,5)]
     st.markdown("""<style>[data-testid="stMetric"]{background:#fff;border:1px solid #dce6eb;border-radius:14px;padding:14px 16px;min-height:100px}[data-testid="stMetricValue"]{color:#0e5260;font-variant-numeric:tabular-nums}[data-testid="stMetricLabel"]{color:#40566a}[data-testid="stForm"]{background:rgba(255,255,255,.75);border:1px solid #dce6eb;border-radius:14px}[data-testid="stDataFrame"]{border-radius:12px;overflow:hidden}</style><div style="background:linear-gradient(115deg,#082b3d,#116b70);border-radius:22px;padding:28px;color:#fff;margin:10px 0 20px;text-align:right"><div style="color:#9ce4d9;font-weight:bold;letter-spacing:2px">IPC · STRATEGY &amp; PERFORMANCE 2027</div><h1 style="color:white;margin:8px 0">نبض الوقاية | ٢٠٢٧</h1><p style="color:#d9f3f0;margin:0">من الأهداف إلى الأثر · مركز قيادة الخطة التشغيلية لمكافحة العدوى</p><div style="margin-top:16px;color:#f5d99e">مسودة مقترحة · للاستخدام الداخلي · لا تعد اعتماداً رسمياً</div></div>""",unsafe_allow_html=True)
@@ -529,9 +543,23 @@ def render_operational_plan(connect,user):
         st.metric("مجموع التقديرات المدخلة (ر.س)",fmt(sum(x for x in costs if x is not None)) if any(x is not None for x in costs) else "غير محدد")
         st.caption(f"التكاليف غير المحددة: {sum(x is None for x in costs)}؛ الإجمالي ليس ميزانية معتمدة.")
         st.subheader("بوابة الجاهزية والاعتماد")
-        ready=all(ready_for_approval(k) for k in KPIS)
-        st.write("المؤشرات: "+("مكتملة حسابياً أو مؤجلة صراحة" if ready else "تحتاج استكمال"))
-        st.write(f"الموارد المحددة: {sum(bool(get('resource:'+p[0]).get('qty')) for p in PROJECTS)}/14")
+        checks=readiness_checks()
+        reviews=get("readiness:review")
+        with st.form("ipc27_readiness_review"):
+            links=st.checkbox("تمت مراجعة ربط الأهداف بالمؤشرات والمبادرات",reviews.get("links",False),disabled=not editor)
+            financial=st.checkbox("تمت مواءمة الموارد مع خطة الأعمال المالية",reviews.get("financial",False),disabled=not editor)
+            risks=st.checkbox("تمت مراجعة معالجة المخاطر المرتفعة وملاكها",reviews.get("risks",False),disabled=not editor)
+            projects=st.checkbox("تمت مراجعة الملاك والمخرجات والتواريخ والمعالم",reviews.get("projects",False),disabled=not editor)
+            evidence=st.text_input("مرجع محضر المراجعة الداخلية",reviews.get("evidence",""),disabled=not editor)
+            if st.form_submit_button("حفظ مراجعة الجاهزية",disabled=not editor):
+                if get("approval").get("decision"):st.error("ألغ تسجيل الاعتماد أولاً")
+                elif any((links,financial,risks,projects)) and not evidence.strip():st.error("مرجع المراجعة مطلوب")
+                else:save("readiness:review",{"links":links,"financial":financial,"risks":risks,"projects":projects,"evidence":evidence})
+        ready=all(ok for _,ok in checks)
+        passed=sum(bool(ok) for _,ok in checks)
+        st.progress(passed/len(checks),text=f"جاهزية اللجنة التنفيذية: {passed}/{len(checks)}")
+        st.dataframe([{"متطلب نموذج تطوير الخطة":label,"الحالة":"مستوفى" if ok else "يحتاج استكمال"} for label,ok in checks],hide_index=True,use_container_width=True)
+        st.write("حكم الجاهزية: "+("جاهزة للعرض على اللجنة التنفيذية" if ready else "تحتاج استكمالاً"))
         a=get("approval")
         with st.form("ipc27_approval"):
             coordinator=st.text_input("منسق الخطة والمسمى",a.get("coordinator",""),disabled=not editor)
@@ -568,7 +596,7 @@ def render_operational_plan(connect,user):
 
         a=get("approval")
         ready_count=sum(ready_for_approval(k) for k in KPIS)
-        approved=bool(a.get("decision")) and ready_count==len(KPIS)
+        approved=bool(a.get("decision")) and all(ok for _,ok in readiness_checks())
         draft=[]
         for k in KPIS:
             x=cfg(k)
@@ -579,6 +607,17 @@ def render_operational_plan(connect,user):
         cols[0].metric("مؤشرات موثقة",f"{ready_count}/{len(KPIS)}")
         cols[1].metric("معالم تنفيذية",len(plan))
         cols[2].metric("نسخة الرفع","معتمدة" if approved else "قيد الإعداد")
+        compliance_rows=[]
+        achievement_rows=[]
+        for k in KPIS:
+            x=cfg(k)
+            for q in range(1,5):
+                av=quarter(k,q);tv=qtargets(x,direction(k))[q-1]
+                achievement_rows.append({"الرمز":k[1],"المؤشر":k[4],"الفترة":f"Q{q}","خط الأساس":x.get("b"),"مستهدف الفترة":tv,"النتيجة":av,"التحقيق %":achieved(x.get("b"),tv,av,direction(k)),"الحالة":status(k,q)})
+                if "QFR" in k[2] or "SOF" in k[2]:
+                    nv=x.get("n")
+                    label="حد الفترة غير محدد" if x.get("mode")=="count" else "غير قابل للتقييم" if av is None or nv is None else "ملتزم" if (av>=nv if direction(k)=="up" else av<=nv) else "غير ملتزم"
+                    compliance_rows.append({"الرمز":k[1],"الإطار":k[2],"المؤشر":k[4],"الفترة":f"Q{q}","الوطني":nv,"النتيجة":av,"الالتزام":label})
         st.markdown("#### 1. تنزيل المسودات والتقارير الداخلية")
         st.info("متاحة الآن لجميع المستخدمين المصرح لهم. الخانات الفارغة تعني أن البيانات غير متاحة أو غير موثقة، وليست أصفاراً.")
         left,right=st.columns(2)
@@ -586,14 +625,16 @@ def render_operational_plan(connect,user):
         right.download_button("تنزيل التقرير الربعي CSV",csv_bytes(rows),"IPC2027-quarterly.csv","text/csv",use_container_width=True)
         left.download_button("تنزيل الرصد الشهري CSV",csv_bytes(monthly),"IPC2027-monthly.csv","text/csv",use_container_width=True)
         right.download_button("تنزيل المبادرات والمعالم CSV",csv_bytes(plan),"IPC2027-initiatives.csv","text/csv",use_container_width=True)
+        left.download_button("تقرير التحقيق المستقل CSV",csv_bytes(achievement_rows),"IPC2027-achievement.csv","text/csv",use_container_width=True)
+        right.download_button("تقرير الالتزام التنظيمي CSV",csv_bytes(compliance_rows),"IPC2027-compliance.csv","text/csv",use_container_width=True)
         package=io.BytesIO()
         with zipfile.ZipFile(package,"w",compression=zipfile.ZIP_DEFLATED) as z:
-            for name,data in [("targets-DRAFT.csv",draft),("quarterly.csv",rows),("monthly.csv",monthly),("initiatives.csv",plan)]:
+            for name,data in [("targets-DRAFT.csv",draft),("quarterly.csv",rows),("monthly.csv",monthly),("initiatives.csv",plan),("achievement.csv",achievement_rows),("compliance.csv",compliance_rows)]:
                 z.writestr(name,csv_bytes(data))
         st.download_button("تنزيل حزمة التقارير الداخلية كاملة ZIP",package.getvalue(),"IPC2027-internal-reports.zip","application/zip",use_container_width=True)
         st.markdown("#### 2. معاينة التقارير")
-        choice=st.selectbox("اختر التقرير",["مسودة المستهدفات","التقرير الربعي","الرصد الشهري","المبادرات والمعالم"],key="ipc27_report_preview")
-        preview={"مسودة المستهدفات":draft,"التقرير الربعي":rows,"الرصد الشهري":monthly,"المبادرات والمعالم":plan}[choice]
+        choice=st.selectbox("اختر التقرير",["مسودة المستهدفات","التقرير الربعي","الرصد الشهري","المبادرات والمعالم","التحقيق","الالتزام التنظيمي"],key="ipc27_report_preview")
+        preview={"مسودة المستهدفات":draft,"التقرير الربعي":rows,"الرصد الشهري":monthly,"المبادرات والمعالم":plan,"التحقيق":achievement_rows,"الالتزام التنظيمي":compliance_rows}[choice]
         st.dataframe(preview,hide_index=True,use_container_width=True)
         st.markdown("#### 3. نسخة الرفع بعد الاعتماد")
         if approved:
@@ -607,6 +648,8 @@ def render_operational_plan(connect,user):
             st.caption("النسخة الرسمية غير جاهزة بعد. يمكنك العمل على المسودة وتنزيلها أعلاه دون انتظار الاعتماد.")
             if ready_count<len(KPIS):
                 st.write("المؤشرات التي تحتاج استكمال التوثيق: "+ "، ".join(str(k[0])+" · "+k[4] for k in KPIS if not ready_for_approval(k)))
+            for label,ok in readiness_checks():
+                if not ok:st.caption("متطلب غير مكتمل: "+label)
             if not a.get("decision"):st.write("قرار الاعتماد الخارجي: لم يسجل بعد.")
             st.caption("لا يلزم تسجيل قرار غير صادر. استكمل البيانات في المستهدفات وسجل القرار الفعلي في الموارد والاعتماد.")
         if editor:
