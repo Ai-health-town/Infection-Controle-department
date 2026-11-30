@@ -3,7 +3,7 @@
 import streamlit as st
 import json, csv, io, math, datetime, calendar, zipfile
 
-IPC_RELEASE = "2026.11.30-r5"
+IPC_RELEASE = "2026.11.30-r6"
 from html import escape
 
 KPIS = [
@@ -23,8 +23,8 @@ GOALS=[
 ("OO-05","61","خفض PVAP لدى الفئة المستهدفة","وحدة الترصد + العلاج التنفسي","QFR-35","تحقيق المستهدف المعتمد وفق تعريف PVAP"),
 ("OO-06","62","الحد من التفشيات ورفع الجاهزية للاستجابة","رئيس القسم + فريق الاستجابة السريعة","QFR-36","تحقيق المستهدف المعتمد دون تثبيط الإبلاغ المبكر"),
 ("OO-07","63","تحسين CLABSI ضمن إطار الجودة الوطني","وحدة الترصد + إدارة الجودة","HQI(3.3.1)","تحقيق مستهدف HQI المستقل والتحقق من نطاقه"),
-("OO-08","مساند","تعزيز جودة البيانات والحوكمة","رئيس القسم + إدارة الأداء","منهجية 2027؛ دليل وقاية 2026","اكتمال التحقق وإصدار تقارير دورية؛ ليس مؤشراً رسمياً إضافياً"),
-("OO-09","مساند","رفع جاهزية الممارسات الوقائية","وحدات التدقيق والتعقيم والتدريب وصحة العاملين","IPC KSA؛ ICA / BICSL","إغلاق فجوات التدقيق وتحسين الكفاءات؛ أهداف داخلية مقترحة")
+("OO-08","داخلي: اكتمال التقارير المستحقة","تعزيز جودة البيانات والحوكمة","رئيس القسم + إدارة الأداء","منهجية 2027؛ دليل وقاية 2026","اكتمال التحقق وإصدار تقارير دورية؛ ليس مؤشراً رسمياً إضافياً"),
+("OO-09","داخلي: ICA / BICSL / إغلاق فجوات الوقاية","رفع جاهزية الممارسات الوقائية","وحدات التدقيق والتعقيم والتدريب وصحة العاملين","IPC KSA؛ ICA / BICSL","إغلاق فجوات التدقيق وتحسين الكفاءات؛ أهداف داخلية مقترحة")
 ]
 # id, goal, name, owner, type, Q1-Q4 outputs, local process metric, proposed target, resources
 PROJECTS=[
@@ -137,6 +137,7 @@ def render_operational_plan(connect,user):
             c.rollback();st.error(str(e));return
         finally:c.close()
         st.rerun()
+    def saudi_today():return datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=3))).date()
     def cfg(k):
         x=get("kpi:"+str(k[0]))
         if not x.get("verified"):return {}
@@ -200,8 +201,8 @@ def render_operational_plan(connect,user):
     if not editor:st.caption("صلاحية استعراض؛ التعديل لرئيس القسم أو المدير")
     st.caption("إصدار الخطة: "+IPC_RELEASE)
     st.caption("البيانات مجمعة فقط. لا تدخل أسماء مرضى أو أرقام ملفات أو معلومات تعريفية. لا تُغني هذه اللوحة عن قنوات الإبلاغ الرسمية.")
-    pages=["القيادة","الأهداف والمبادرات","المستهدفات","الرصد والأداء","المخاطر والتصحيح","الموارد والاعتماد","التقارير والمراجع"]
-    names={"القيادة":"01 · القيادة التنفيذية","الأهداف والمبادرات":"02 · الأهداف والتنفيذ","المستهدفات":"03 · مختبر المستهدفات","الرصد والأداء":"04 · الترصد والأداء","المخاطر والتصحيح":"05 · المخاطر والتحسين","الموارد والاعتماد":"06 · الجاهزية والاعتماد","التقارير والمراجع":"07 · مركز التقارير"}
+    pages=["القيادة","الأهداف والمبادرات","المستهدفات","الرصد والأداء","البرنامج الوقائي","المخاطر والتصحيح","الموارد والاعتماد","التقارير والمراجع"]
+    names={"القيادة":"01 · القيادة التنفيذية","الأهداف والمبادرات":"02 · الأهداف والتنفيذ","المستهدفات":"03 · مختبر المستهدفات","الرصد والأداء":"04 · الترصد والأداء","البرنامج الوقائي":"05 · البرنامج الوقائي والتدريب","المخاطر والتصحيح":"06 · المخاطر والتحسين","الموارد والاعتماد":"07 · الجاهزية والاعتماد","التقارير والمراجع":"08 · مركز التقارير"}
     with st.sidebar:
         st.markdown("#### مسار الخطة التشغيلية")
         page=st.radio("التنقل بين أقسام الخطة",pages,format_func=lambda p:names[p],key="ipc27_page",label_visibility="collapsed")
@@ -423,6 +424,10 @@ def render_operational_plan(connect,user):
                     if fallback and B is not None and datetime.date.today()<datetime.date(2027,4,1):raise ValueError("لا يمكن تثبيت أساس Q1 قبل اكتماله")
                     if B is not None and R is not None and ((selected_dir=="up" and R<B) or (selected_dir=="down" and R>B)):raise ValueError("القيمة المرجعية أسوأ من الأساس؛ راجع البطاقة")
                     if get("approval").get("decision"):raise ValueError("ألغِ تسجيل الاعتماد أولاً قبل تغيير المستهدفات")
+                    if saudi_today()>=datetime.date(2027,1,1) and x.get("verified") and x.get("baseline_complete") and x.get("b") is not None and (B!=x.get("b") or fallback!=x.get("fallback")):raise ValueError("خط الأساس ثابت طوال 2027؛ تغيير قيمة مثبتة يتطلب مراجعة حوكمة خارج مسار الإدخال المعتاد")
+                    if verified and fallback and B is not None:
+                        actual_q1=quarter(k,1)
+                        if actual_q1 is None or not math.isclose(B,actual_q1,rel_tol=1e-9,abs_tol=1e-6):raise ValueError("الأساس البديل يجب أن يطابق نتيجة يناير–مارس 2027 المسجلة وفق البطاقة")
                     if any(key.startswith(("month:"+str(k[0])+":","direct:"+str(k[0])+":")) for key in records) and (mode!=x.get("mode",k[8]) or factor!=x.get("factor",k[9]) or unit!=x.get("unit",k[7]) or selected_dir!=x.get("direction",k[6])):raise ValueError("توجد قياسات سابقة؛ تغيير وحدة أو طريقة القياس يحتاج مراجعة تقنية")
                     save("kpi:"+str(k[0]),{"b":B,"n":N,"r":R,"fallback":fallback,"unit":unit,"mode":mode,"factor":factor,"card":card,"verified":verified,"direction":selected_dir,"baseline_source":baseline_source,"baseline_complete":baseline_complete,"national_source":national_source,"reference_source":reference_source})
                 except ValueError as e:st.error(str(e))
@@ -477,6 +482,8 @@ def render_operational_plan(connect,user):
                     if mode=="ratio" and D==0 and N>0:raise ValueError("بسط موجب مع مقام صفر؛ راجع البيانات")
                     if k[0]==52 and ((mode=="ratio" and N>D) or (direct and N>100)):raise ValueError("تحقق من نسبة الالتزام")
                     if mode in ("ratio","count") and (N%1 or (D is not None and D%1)):raise ValueError("أدخل أعداداً صحيحة للبسط والمقام")
+                    end_month=period if isinstance(period,int) else 12 if period=="Y" else int(period[1])*3
+                    if saudi_today()<=datetime.date(2027,end_month,calendar.monthrange(2027,end_month)[1]):raise ValueError("لا تسجل نتيجة نهائية لفترة لم تكتمل بعد")
                     save(key,{"a":N,"source":source} if direct else {"n":N,"d":D,"source":source})
                 except ValueError as e:st.error(str(e))
         data=[]
@@ -495,6 +502,65 @@ def render_operational_plan(connect,user):
         if ("QFR" in k[2] or "SOF" in k[2]) and annual_actual is not None and x.get("n") is not None:
             st.write("الالتزام الوطني السنوي: "+("ملتزم" if (annual_actual>=x["n"] if direction(k)=="up" else annual_actual<=x["n"]) else "غير ملتزم"))
         st.caption("المعدلات تجمع البسط والمقام، لا متوسط النتائج الشهرية. لا تعرض نتيجة الربع أو السنة دون اكتمال الأشهر؛ النتيجة المباشرة تحتاج إدخال كل فترة على حدة. قاعدة تساوي الأساس والمستهدف (100 عند بلوغه وإلا 0) مقترحة للمراجعة.")
+    elif page=="البرنامج الوقائي":
+        st.subheader("خطة IPC السنوية المبنية على المخاطر | ICRA")
+        st.caption("IPC KSA Training Course Levels، ص653–668: مراجعة البيانات السنوية وتقييم المخاطر وربط الأولويات بأهداف وتدخلات ومسؤولين وطرق تقييم. ICRA السريري مستقل عن سجل مخاطر تنفيذ خطة الصحة القابضة.")
+        domains=[("ICRA-01","عدوى الأجهزة: CAUTI / CLABSI / PVAP","OO-02 / OO-03 / OO-04 / OO-05"),("ICRA-02","عدوى موضع الجراحة وإعادة معالجة الأدوات","OO-09"),("ICRA-03","MDRO والتفشيات والعزل","OO-06"),("ICRA-04","نظافة اليدين والاحتياطات القياسية","OO-01"),("ICRA-05","البيئة والتنظيف والتعقيم","OO-09"),("ICRA-06","تعرضات العاملين والوقاية التنفسية","OO-09"),("ICRA-07","جودة الترصد والبيانات","OO-08")]
+        st.caption("المجالات المقترحة قابلة للتقييم حسب نطاق الخدمة. لا توجد درجات خطر فعلية مدخلة مسبقاً. مقياس 1–5 لكل عامل، والدرجة = الاحتمال × الأثر × ضعف الاستعداد (1 = استعداد مرتفع، 5 = ضعف مرتفع)؛ هذا السلم تصميم داخلي يحتاج اعتماد أداة ICRA.")
+        domain=st.selectbox("مجال تقييم الخطر",domains,format_func=lambda v:v[0]+" | "+v[1])
+        v=get("icra:"+domain[0])
+        with st.form("ipc27_icra_"+domain[0]):
+            applicable=st.checkbox("ينطبق على نطاق خدمات القسم",v.get("applicable",True),disabled=not editor)
+            source=st.text_area("أدلة مراجعة 2026 / سبب عدم الانطباق",v.get("source",""),disabled=not editor)
+            p=st.slider("احتمال الحدوث",1,5,v.get("p",3),disabled=not editor)
+            i=st.slider("الأثر على المرضى والعاملين والزوار",1,5,v.get("i",3),disabled=not editor)
+            w=st.slider("ضعف الاستعداد",1,5,v.get("w",3),disabled=not editor)
+            intervention=st.text_area("التدخل المقترح والهدف القابل للقياس",v.get("intervention",""),disabled=not editor)
+            owner=st.text_input("المسؤول",v.get("owner",""),disabled=not editor)
+            due=st.text_input("الإطار الزمني أو موعد الاستحقاق",v.get("due",""),disabled=not editor)
+            eval_method=st.text_area("طريقة تقييم الأثر ودوريته",v.get("eval",""),disabled=not editor)
+            if st.form_submit_button("حفظ تقييم ICRA",disabled=not editor):
+                if not source.strip() or (applicable and not all(z.strip() for z in (intervention,owner,due,eval_method))):st.error("أكمل دليل المراجعة، والتدخل والمالك والمدة والتقييم عند الانطباق")
+                else:save("icra:"+domain[0],{"applicable":applicable,"source":source,"p":p,"i":i,"w":w,"intervention":intervention,"owner":owner,"due":due,"eval":eval_method})
+        icra=[]
+        for rid,title,goal in domains:
+            v=get("icra:"+rid);score=v["p"]*v["i"]*v["w"] if v.get("applicable") and all(z in v for z in ("p","i","w")) else None
+            icra.append({"الرمز":rid,"المجال":title,"الارتباط":goal,"الدرجة":score,"الحالة":"مقيّم" if score is not None else "غير منطبق" if v and not v.get("applicable") else "لم يقيّم","مصدر المراجعة":v.get("source",""),"التدخل":v.get("intervention",""),"المالك":v.get("owner",""),"الموعد":v.get("due",""),"طريقة التقييم":v.get("eval","")})
+        icra.sort(key=lambda v:v["الدرجة"] if v["الدرجة"] is not None else -1,reverse=True)
+        st.dataframe(icra,hide_index=True,use_container_width=True)
+        st.download_button("تنزيل تقييم المخاطر السنوي ICRA",csv_bytes(icra),"IPC2027-ICRA.csv","text/csv")
+        st.subheader("خطة التدريب المبنية على الاحتياج والكفاءة")
+        st.caption("IPC KSA Training Course Levels، ص693–706: تدريب أساسي ومتخصص حسب فجوات المعرفة والمهارة، تدريب عملي وتقييم كفاءة، وتحديث الخطة عند ارتفاع معدلات العدوى.")
+        programs=[("TR-01","BICSL / الاحتياطات الأساسية"),("TR-02","نظافة اليدين وتوحيد المراقبين"),("TR-03","حزم القسطرة البولية والخط المركزي"),("TR-04","PVAP والعناية التنفسية"),("TR-05","التفشيات والعزل وMDRO"),("TR-06","CSSD والبيئة وإعادة المعالجة"),("TR-07","صحة العاملين والتعرضات"),("TR-08","ترصد HAI والتحقق من البيانات")]
+        prog=st.selectbox("المسار التدريبي المقترح",programs,format_func=lambda v:v[0]+" | "+v[1])
+        q=st.selectbox("ربع التدريب",[1,2,3,4],key="ipc27_training_q")
+        key=f"training:{prog[0]}:{q}";v=get(key)
+        with st.form("ipc27_"+key):
+            need=st.text_area("الاحتياج ومصدره (تقييم / تدقيق / اتجاه عدوى)",v.get("need",""),disabled=not editor)
+            audience=st.text_input("الفئة المستهدفة",v.get("audience",""),disabled=not editor)
+            planned=st.text_input("عدد المستهدفين",str(v.get("planned","")),disabled=not editor)
+            trained=st.text_input("عدد من أتموا التدريب",str(v.get("trained","")),disabled=not editor)
+            assessed=st.text_input("عدد من تم تقييم كفاءتهم",str(v.get("assessed","")),disabled=not editor)
+            passed=st.text_input("عدد من اجتازوا تقييم الكفاءة",str(v.get("passed","")),disabled=not editor)
+            method=st.text_input("طريقة التقييم النظري/العملي والمالك",v.get("method",""),disabled=not editor)
+            evidence=st.text_input("مرجع الدليل المجمع دون أسماء",v.get("evidence",""),disabled=not editor)
+            if st.form_submit_button("حفظ التدريب",disabled=not editor):
+                try:
+                    P,T,A,C=map(parse_num,(planned,trained,assessed,passed))
+                    if P is None or P<=0 or any(z is not None and z%1 for z in (P,T,A,C)):raise ValueError("أدخل أعداداً صحيحة ومستهدفاً موجباً")
+                    if not all(z.strip() for z in (need,audience,method)):raise ValueError("وثّق الاحتياج والفئة وطريقة التقييم والمالك")
+                    if (T is not None and T>P) or (A is not None and (T is None or A>T)) or (C is not None and (A is None or C>A)):raise ValueError("المستهدف ≥ المدربون ≥ المقيمون ≥ المجتازون")
+                    if any(z is not None for z in (T,A,C)) and not evidence.strip():raise ValueError("مرجع الإنجاز مطلوب")
+                    save(key,{"need":need,"audience":audience,"planned":P,"trained":T,"assessed":A,"passed":C,"method":method,"evidence":evidence})
+                except ValueError as e:st.error(str(e))
+        training=[]
+        for pid,title in programs:
+            for j in range(1,5):
+                x=get(f"training:{pid}:{j}");p=x.get("planned");t=x.get("trained");a=x.get("assessed");c=x.get("passed")
+                training.append({"البرنامج":title,"الربع":j,"المستهدفون":p,"المدربون":t,"المقيمون":a,"المجتازون":c,"تغطية التدريب %":100*t/p if p and t is not None else None,"اجتياز الكفاءة %":100*c/a if a and c is not None else None,"الفئة":x.get("audience",""),"الاحتياج":x.get("need",""),"التقييم والمالك":x.get("method",""),"الدليل":x.get("evidence","")})
+        st.dataframe(training,hide_index=True,use_container_width=True)
+        st.download_button("تنزيل الخطة التدريبية ومؤشرات الكفاءة",csv_bytes(training),"IPC2027-training.csv","text/csv")
+        st.caption("إتمام التدريب لا يساوي الحصول على رخصة BICSL؛ يُحسب مؤشر الرخصة من الأعداد المعتمدة في المصدر الرسمي، ولا تضاف هذه المقاييس إلى نموذج رفع المؤشرات السبعة.")
     elif page=="المخاطر والتصحيح":
         st.subheader("سجل المخاطر | احتمال × أثر")
         for rid,project,title,prob,impact,mitigation,owner in RISKS:
