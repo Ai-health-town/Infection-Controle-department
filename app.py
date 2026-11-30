@@ -1179,19 +1179,6 @@ def logout():
 # ---------------------------------------------------------
 # دالة عرض واجهة الموظف (نموذج التقرير الأسبوعي بدون مؤشر نسبة الالتزام)
 # ---------------------------------------------------------
-def render_infection_gallery():
-    units = [
-        ('01', 'الترصد الوبائي', 'نرصد مبكراً، لنحمي أكثر', 'photo-1584515979956-d9f6e5d09982'),
-        ('02', 'الممارسات الآمنة', 'التعقيم وسلامة البيئة', 'photo-1579684385127-1ef15d508118'),
-        ('03', 'وعي يصنع الأثر', 'التدريب وصحة العاملين', 'photo-1576091160550-2173dba999ef'),
-    ]
-    for column, (number, title, subtitle, photo) in zip(st.columns(3), units):
-        with column:
-            st.markdown(f'''<div class="unit-gallery-card">
-<div class="gallery-image" style="background-image:url('https://images.unsplash.com/{photo}?auto=format&fit=crop&w=800&q=85');"></div>
-<div class="unit-overlay"><span class="gallery-number">{number}</span><span>{subtitle}</span><h5>{title}</h5></div>
-</div>''', unsafe_allow_html=True)
-
 def render_report_status(report=None):
     draft = report is None or report['report_status'] == 'draft'
     allowed, until, reason = report_edit_state(report) if report else (True, None, '')
@@ -1280,7 +1267,7 @@ def render_employee_portal(target_user):
     current = next((r for r in sorted(reports, key=lambda r: (r['date_submitted'], r['id']), reverse=True) if r['year'] == year and r['week_num'] == week), None)
     if st.session_state.get('report_notice'):
         st.success(st.session_state.pop('report_notice'))
-    render_infection_gallery()
+    st.subheader('التقرير الأسبوعي لقسم مكافحة العدوى')
     deadline_label = 'الإرسال مفتوح' if now < deadline else 'أُغلق الإرسال لهذه الفترة'
     deadline_detail = f'المتبقي للإرسال: {remaining_time(deadline, now)}' if now < deadline else 'التقارير المُرسلة تظل قابلة للتعديل حتى انتهاء مهلة كل تقرير.'
     st.markdown(f'''<div class="deadline-card"><div><span class="eyebrow">الموعد الأسبوعي</span>
@@ -1563,10 +1550,10 @@ if not st.session_state.authenticated:
             <div class="login-visual-header">
                 <div class="brand-line">تجمع القصيم الصحي <span>•</span> شركة الصحة القابضة</div>
                 <div class="live-indicator" style="margin-bottom: 10px;">
-                    <span class="live-dot"></span> بوابة إلكترونية آمنة ومشفرة
+                    <span class="live-dot"></span> المنصة الداخلية لقسم مكافحة العدوى
                 </div>
-                <h2>قسم مكافحة العدوى | Infection Control</h2>
-                <p>المنصة الرقمية الموحدة لإدارة التقارير الأسبوعية والمؤشرات الوقائية</p>
+                <h2>قسم مكافحة العدوى | Infection Prevention &amp; Control</h2>
+                <p>الخطة التشغيلية لعام 2027 ومؤشرات الأداء والتقارير الدورية</p>
             </div>
         </div>
         """, unsafe_allow_html=True)
@@ -1659,7 +1646,7 @@ with st.sidebar:
     </div>
     """, unsafe_allow_html=True)
     st.divider()
-    if st.button("🚪 تسجيل الخروج الآمن", use_container_width=True):
+    if st.button("تسجيل الخروج", use_container_width=True):
         logout()
 
 # Operational plan is the primary authenticated workspace.
@@ -1677,15 +1664,15 @@ st.markdown(f"""
         <div class="hero-copy">
             <div class="brand-line">تجمع القصيم الصحي <span>•</span> شركة الصحة القابضة</div>
             <div class="live-indicator">
-                <span class="live-dot"></span> قسم مكافحة العدوى · منصة التقارير الأسبوعية
+                <span class="live-dot"></span> قسم مكافحة العدوى · التقارير الأسبوعية
             </div>
             <h1>مرحباً بك، {escape(current_user['full_name'])}</h1>
-            <p>متابعة الأداء التشغيلي ومؤشرات مكافحة العدوى والتقارير الدورية.</p>
+            <p>إعداد التقارير الأسبوعية ومتابعة التقارير السابقة.</p>
         </div>
         <div class="hero-photo">
-            <img src="https://images.unsplash.com/photo-1584515979956-d9f6e5d09982?auto=format&amp;fit=crop&amp;w=900&amp;q=85" alt="الوقاية والممارسات الصحية الآمنة"/>
+            <img src="https://images.unsplash.com/photo-1584515979956-d9f6e5d09982?auto=format&amp;fit=crop&amp;w=900&amp;q=85" alt="قسم مكافحة العدوى"/>
             <div class="hero-shield">{INFECTION_CONTROL_ART}</div>
-            <div class="hero-photo-caption"><span>INFECTION PREVENTION &amp; CONTROL</span><strong>وقاية تصنع الأثر</strong></div>
+            <div class="hero-photo-caption"><span>INFECTION PREVENTION &amp; CONTROL</span><strong>متابعة الأداء والتقارير</strong></div>
         </div>
     </div>
     <div class="hero-bottom">
