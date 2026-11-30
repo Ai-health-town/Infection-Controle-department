@@ -3,7 +3,7 @@
 import streamlit as st
 import json, csv, io, math, datetime, calendar, zipfile
 
-IPC_RELEASE = "2026.11.30-r7"
+IPC_RELEASE = "2026.11.30-r8"
 from html import escape
 
 KPIS = [
@@ -513,6 +513,21 @@ def render_operational_plan(connect,user):
                     if saudi_today()<=datetime.date(2027,end_month,calendar.monthrange(2027,end_month)[1]):raise ValueError("لا تسجل نتيجة نهائية لفترة لم تكتمل بعد")
                     save(key,{"a":N,"source":source} if direct else {"n":N,"d":D,"source":source})
                 except ValueError as e:st.error(str(e))
+        st.subheader("التحقق من جودة بيانات الترصد")
+        st.caption("دليل وقاية 2026، ص225: اكتمال ودقة وتوقيت البيانات، وعدالة المقارنة، واكتشاف أوجه الضعف. سجّل نتيجة التحقق المستقلة لا مجرد إدخال المعدل.")
+        validation_period=st.selectbox("ربع التحقق",[1,2,3,4],key="ipc27_validation_q")
+        vk=f"validation:{k[0]}:{validation_period}";vv=get(vk)
+        with st.form("ipc27_"+vk):
+            complete=st.checkbox("تحققت من اكتمال البسط والمقام والنطاق",vv.get("complete",False),disabled=not editor)
+            accurate=st.checkbox("تحققت من تعريف الحالة ودقة التصنيف",vv.get("accurate",False),disabled=not editor)
+            timely=st.checkbox("تحققت من التوقيت ودورية البطاقة",vv.get("timely",False),disabled=not editor)
+            evidence=st.text_input("مرجع التحقق المجمع",vv.get("evidence",""),disabled=not editor)
+            correction=st.text_area("الفجوات أو الإجراء التصحيحي",vv.get("correction",""),disabled=not editor)
+            if st.form_submit_button("حفظ تحقق جودة البيانات",disabled=not editor):
+                if not evidence.strip() or (not all((complete,accurate,timely)) and not correction.strip()):st.error("مرجع التحقق مطلوب وبيان معالجة الفجوات عند وجودها")
+                else:save(vk,{"complete":complete,"accurate":accurate,"timely":timely,"evidence":evidence,"correction":correction})
+        if all(vv.get(z) for z in ("complete","accurate","timely","evidence")):st.success("تم توثيق التحقق لهذا الربع")
+        else:st.caption("التحقق من جودة البيانات غير مكتمل لهذا الربع؛ لا تعتبر النتيجة تدقيقاً مستقلاً.")
         data=[]
         for q in range(1,5):
             a=quarter(k,q);t=qtargets(x,direction(k))[q-1];n=x.get("n")
@@ -576,7 +591,7 @@ def render_operational_plan(connect,user):
                     P,T,A,C=map(parse_num,(planned,trained,assessed,passed))
                     if P is None or P<=0 or any(z is not None and z%1 for z in (P,T,A,C)):raise ValueError("أدخل أعداداً صحيحة ومستهدفاً موجباً")
                     if not all(z.strip() for z in (need,audience,method)):raise ValueError("وثّق الاحتياج والفئة وطريقة التقييم والمالك")
-                    if (T is not None and T>P) or (A is not None and (T is None or A>T)) or (C is not None and (A is None or C>A)):raise ValueError("المستهدف ≥ المدربون ≥ المقيمون ≥ المجتازون")
+                    if (A is not None and (T is None or A>T)) or (C is not None and (A is None or C>A)):raise ValueError("المدربون ≥ المقيمون ≥ المجتازون؛ يجوز تجاوز عدد المستهدفين")
                     if any(z is not None for z in (T,A,C)) and not evidence.strip():raise ValueError("مرجع الإنجاز مطلوب")
                     save(key,{"need":need,"audience":audience,"planned":P,"trained":T,"assessed":A,"passed":C,"method":method,"evidence":evidence})
                 except ValueError as e:st.error(str(e))
@@ -588,6 +603,38 @@ def render_operational_plan(connect,user):
         st.dataframe(training,hide_index=True,use_container_width=True)
         st.download_button("تنزيل الخطة التدريبية ومؤشرات الكفاءة",csv_bytes(training),"IPC2027-training.csv","text/csv")
         st.caption("إتمام التدريب لا يساوي الحصول على رخصة BICSL؛ يُحسب مؤشر الرخصة من الأعداد المعتمدة في المصدر الرسمي، ولا تضاف هذه المقاييس إلى نموذج رفع المؤشرات السبعة.")
+        st.subheader("متابعة البرامج الوقائية | مؤشرات مساندة مستقلة")
+        st.caption("استناداً إلى بطاقة الأداء التشغيلي GDIPC 2025، ملف IPC KSA Resources ص7318–7323. لا تُعتبر الأوزان أو الحدود التاريخية أهدافاً معتمدة لعام 2027. السجل التالي للمتابعة الداخلية، لا للرفع ضمن المؤشرات السبعة.")
+        support=[("S-01","الكشف والإبلاغ عن التفشيات في المدة المحددة","البلاغات في المدة المحددة","إجمالي بلاغات التفشيات","GDIPC Platform"),("S-02","احتواء التفشيات","تفشيات C المحتواة","إجمالي التفشيات","GDIPC Platform"),("S-03","الالتزام بمعايير مكافحة العدوى ICA","نسبة معتمدة مباشرة","", "GDIPC Platform"),("S-04","تغطية رخص BICSL","عدد الحاصلين على الرخصة","عدد العاملين المستهدفين","Hesn+")]
+        item=st.selectbox("مؤشر البرنامج المساند",support,format_func=lambda z:z[0]+" · "+z[1])
+        q=st.selectbox("فترة المتابعة",[1,2,3,4],key="ipc27_support_q")
+        skey=f"support:{item[0]}:{q}";v=get(skey)
+        with st.form("ipc27_"+skey):
+            ns=st.text_input(item[2],str(v.get("n") if v.get("n") is not None else ""),disabled=not editor)
+            ds=st.text_input(item[3],str(v.get("d") if v.get("d") is not None else ""),disabled=not editor) if item[3] else ""
+            state=st.selectbox("حالة البيانات",["غير متوفرة","نتيجة موثقة","غير منطبق"],index=["غير متوفرة","نتيجة موثقة","غير منطبق"].index(v.get("state","غير متوفرة")),disabled=not editor)
+            source=st.text_input("مرجع التحقق والنطاق – "+item[4],v.get("source",""),disabled=not editor)
+            if st.form_submit_button("حفظ متابعة البرنامج",disabled=not editor):
+                try:
+                    N,D=map(parse_num,(ns,ds))
+                    if state!="غير متوفرة" and not source.strip():raise ValueError("مرجع التحقق أو سبب عدم الانطباق مطلوب")
+                    if state=="نتيجة موثقة":
+                        if N is None or (item[3] and (D is None or N%1 or D%1 or D==0)):raise ValueError("أدخل بسطاً ومقاماً صالحين؛ لا تحتسب النسبة بمقام صفر")
+                        if item[0] in ("S-01","S-02") and N>D:raise ValueError("البسط لا يتجاوز المقام")
+                        if item[0]=="S-03" and N>100:raise ValueError("نسبة ICA بين 0 و100")
+                        if saudi_today()<=datetime.date(2027,q*3,calendar.monthrange(2027,q*3)[1]):raise ValueError("الفترة لم تكتمل بعد")
+                    else:N=D=None
+                    save(skey,{"n":N,"d":D,"state":state,"source":source})
+                except ValueError as e:st.error(str(e))
+        supp_rows=[]
+        for sid,title,num,den,src in support:
+            for j in range(1,5):
+                v=get(f"support:{sid}:{j}");N=v.get("n");D=v.get("d")
+                value=(100*N/D if den and D else N if not den else None) if v.get("state")=="نتيجة موثقة" and N is not None else None
+                supp_rows.append({"المؤشر الداخلي":title,"الربع":j,"النتيجة %":value,"الحالة":v.get("state","غير متوفرة"),"المصدر":src,"مرجع التحقق":v.get("source","")})
+        st.dataframe(supp_rows,hide_index=True,use_container_width=True)
+        st.download_button("تنزيل مؤشرات البرامج المساندة",csv_bytes(supp_rows),"IPC2027-support-programs.csv","text/csv")
+        st.caption("صفر بلاغات لا يعني امتثالاً 100%؛ يُرجع إلى آلية التحقق المعتمدة، وكذلك عند اكتشاف تفشيات غير مبلغ عنها. مؤشرات GDIPC 2025 ليست بدائل عن بطاقة QFR-36.")
     elif page=="المخاطر والتصحيح":
         st.subheader("سجل المخاطر | احتمال × أثر")
         for rid,project,title,prob,impact,mitigation,owner in RISKS:
@@ -680,7 +727,7 @@ def render_operational_plan(connect,user):
         st.caption("تسجيل بيانات قرار موجود خارج النظام؛ ليس توقيعاً إلكترونياً أو اعتماداً صادراً من المنصة.")
     else:
         st.subheader("التقرير الشهري للجنة التنفيذية | نطاق القسم")
-        st.caption("منهجية 2027، ص2–3 من الملف: التجمع يعد تقريراً شهرياً للجنة التنفيذية يتضمن النتيجة والمستهدف والفجوة وأسبابها والتحسن والتصحيح. هذا التقرير يغطي مؤشرات القسم السبعة فقط؛ ليس تقرير التجمع الكامل أو تقرير المجالس الذي تعده إدارة الأداء.")
+        st.caption("منهجية 2027، ص2–3 من الملف: التجمع يعد تقريراً شهرياً للجنة التنفيذية يتضمن النتيجة والمستهدف والفجوة وأسبابها والتحسن والتصحيح. هذا التقرير يغطي مؤشرات القسم السبعة فقط؛ ليس تقرير التجمع الكامل أو تقرير المجالس الذي تعده إدارة الأداء. المنهجية تذكر 172 مؤشراً، بينما نموذج الرفع ش19 يذكر 171 (قاموس V3.1)؛ يلزم تأكيد نسخة المكتبة لدى إدارة الأداء، دون تغيير رموز القسم السبعة.")
         month=st.selectbox("شهر التقرير",list(range(1,13)),format_func=lambda m:f"{m:02d}/2027",key="ipc27_committee_month")
         k=st.selectbox("المؤشر لمراجعة التقرير",KPIS,format_func=lambda k:k[1]+" · "+k[4],key="ipc27_committee_kpi")
         mkey=f"monthlyreview:{k[0]}:{month}";mv=get(mkey)
