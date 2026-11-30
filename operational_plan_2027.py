@@ -3,7 +3,7 @@
 import streamlit as st
 import json, csv, io, math, datetime, calendar, zipfile
 
-IPC_RELEASE = "2026.11.30-r6"
+IPC_RELEASE = "2026.11.30-r7"
 from html import escape
 
 KPIS = [
@@ -463,6 +463,33 @@ def render_operational_plan(connect,user):
             matrix.append({"رقم":item[0],"المؤشر":item[4],"الاتجاه":"↑" if direction(item)=="up" else "↓" if direction(item)=="down" else "غير مؤكد","خط الأساس":fmt(c.get("b")),"الوطني":fmt(c.get("n")),"المرجعي":fmt(c.get("r")),"النهائي":fmt(final(item)),"الجاهزية":"جاهز للمراجعة" if ready_for_approval(item) else "، ".join(missing) or "تحتاج مراجعة"})
         st.dataframe(matrix,hide_index=True,use_container_width=True)
         st.download_button("تنزيل مصفوفة الجاهزية CSV",csv_bytes(matrix),"IPC2027-target-readiness.csv","text/csv")
+        st.subheader("المعيار المقارن | التجمعات المماثلة")
+        st.caption("ملحق 6 من المنهجية، ص12 من الملف: نتائج 2026 للتجمعات المماثلة تقسم إلى أربع شرائح؛ حدودها ثابتة طوال سنة التقييم. المعيار للمقارنة والتحفيز وليس لحساب المستهدف.")
+        peerkey="peer:"+str(k[0]);peer=get(peerkey)
+        with st.form("ipc27_"+peerkey):
+            cohort=st.text_input("مجموعة التجمعات المماثلة المعتمدة",peer.get("cohort",""),disabled=not editor)
+            peer_source=st.text_input("مصدر حدود الشرائح لنتائج 2026",peer.get("source",""),disabled=not editor)
+            fields=st.columns(3)
+            p12=fields[0].text_input("حد الشريحة 1 / 2",str(peer.get("p12","")),disabled=not editor)
+            p23=fields[1].text_input("حد الشريحة 2 / 3",str(peer.get("p23","")),disabled=not editor)
+            p34=fields[2].text_input("حد الشريحة 3 / 4",str(peer.get("p34","")),disabled=not editor)
+            if st.form_submit_button("تثبيت حدود المعيار المقارن",disabled=not editor):
+                try:
+                    a,b,c=map(parse_num,(p12,p23,p34))
+                    if None in (a,b,c) or not cohort.strip() or not peer_source.strip() or not cfg(k):raise ValueError("يلزم تعريف مؤشر موثق ومجموعة ومصدر وحدود الشرائح")
+                    d=direction(k)
+                    if d=="up" and not a>=b>=c or d=="down" and not a<=b<=c or d not in ("up","down"):raise ValueError("ترتيب الحدود يجب أن يوافق اتجاه المؤشر؛ الشريحة 1 الأفضل")
+                    if peer and saudi_today()>=datetime.date(2027,1,1) and (a,b,c)!=(peer.get("p12"),peer.get("p23"),peer.get("p34")):raise ValueError("حدود المقارنة ثابتة خلال 2027")
+                    save(peerkey,{"cohort":cohort,"source":peer_source,"p12":a,"p23":b,"p34":c,"direction":d})
+                except ValueError as e:st.error(str(e))
+        if peer:
+            val=cfg(k).get("b");threshold=peer.get("p12");d=direction(k)
+            if val is not None and threshold is not None and d==peer.get("direction"):
+                c=st.columns(3)
+                c[0].metric("خط أساس التجمع",fmt(val))
+                c[1].metric("بداية الشريحة الأفضل",fmt(threshold))
+                c[2].metric("المسافة نحو الشريحة الأفضل",fmt(max(0,threshold-val) if d=="up" else max(0,val-threshold)))
+            st.caption("لا يُستنتج ترتيب رسمي دون اعتماد طريقة التعامل مع القيم المتساوية وحدود الشرائح.")
     elif page=="الرصد والأداء":
         k=st.selectbox("المؤشر",KPIS,format_func=lambda k:f"{k[0]} | {k[4]}",key="ipc27_measurek")
         x=cfg(k);mode=x.get("mode",k[8])
@@ -539,9 +566,9 @@ def render_operational_plan(connect,user):
             need=st.text_area("الاحتياج ومصدره (تقييم / تدقيق / اتجاه عدوى)",v.get("need",""),disabled=not editor)
             audience=st.text_input("الفئة المستهدفة",v.get("audience",""),disabled=not editor)
             planned=st.text_input("عدد المستهدفين",str(v.get("planned","")),disabled=not editor)
-            trained=st.text_input("عدد من أتموا التدريب",str(v.get("trained","")),disabled=not editor)
-            assessed=st.text_input("عدد من تم تقييم كفاءتهم",str(v.get("assessed","")),disabled=not editor)
-            passed=st.text_input("عدد من اجتازوا تقييم الكفاءة",str(v.get("passed","")),disabled=not editor)
+            trained=st.text_input("عدد من أتموا التدريب",str(v.get("trained") if v.get("trained") is not None else ""),disabled=not editor)
+            assessed=st.text_input("عدد من تم تقييم كفاءتهم",str(v.get("assessed") if v.get("assessed") is not None else ""),disabled=not editor)
+            passed=st.text_input("عدد من اجتازوا تقييم الكفاءة",str(v.get("passed") if v.get("passed") is not None else ""),disabled=not editor)
             method=st.text_input("طريقة التقييم النظري/العملي والمالك",v.get("method",""),disabled=not editor)
             evidence=st.text_input("مرجع الدليل المجمع دون أسماء",v.get("evidence",""),disabled=not editor)
             if st.form_submit_button("حفظ التدريب",disabled=not editor):
@@ -630,19 +657,63 @@ def render_operational_plan(connect,user):
         with st.form("ipc27_approval"):
             coordinator=st.text_input("منسق الخطة والمسمى",a.get("coordinator",""),disabled=not editor)
             sector=st.text_input("القطاع",a.get("sector",""),disabled=not editor)
+            ceo=st.text_input("الرئيس التنفيذي للتجمع",a.get("ceo",""),disabled=not editor)
+            prepared=st.text_input("تاريخ إعداد الخطة YYYY-MM-DD",a.get("prepared",""),disabled=not editor)
+            plan_version=st.text_input("رقم إصدار الخطة المعتمدة (ليس إصدار البرنامج)",a.get("plan_version",""),disabled=not editor)
+            submission_owner=st.text_input("مسؤول الرفع: الاسم والمسمى",a.get("submission_owner",""),disabled=not editor)
+            contact=st.text_input("وسيلة التواصل الوظيفية لمسؤول الرفع",a.get("contact",""),disabled=not editor)
+            submission_date=st.text_input("تاريخ الرفع الفعلي إن تم YYYY-MM-DD",a.get("submission_date",""),disabled=not editor)
+            signatures=st.text_input("مرجع الإقرار الموقع: المنسق، مدير التخطيط والأداء، الرئيس التنفيذي",a.get("signatures",""),disabled=not editor)
             rec=st.text_input("تاريخ توصية اللجنة التنفيذية YYYY-MM-DD",a.get("rec",""),disabled=not editor)
             approved=st.text_input("تاريخ اعتماد المجلس التأسيسي YYYY-MM-DD",a.get("approved",""),disabled=not editor)
             decision=st.text_input("رقم قرار الاعتماد (اتركه فارغاً لإلغاء تسجيل الاعتماد)",a.get("decision",""),disabled=not editor)
             if st.form_submit_button("حفظ بيانات الاعتماد",disabled=not editor):
                 try:
                     if decision.strip():
-                        if not ready or not coordinator.strip() or not sector.strip() or not rec or not approved:raise ValueError("استكمل المؤشرات والبيانات والتواريخ قبل تسجيل الاعتماد")
+                        if not ready or not all(z.strip() for z in (coordinator,sector,ceo,prepared,plan_version,submission_owner,contact,signatures,rec,approved)):raise ValueError("استكمل الجاهزية والبيانات التعريفية ومرجع الإقرار الموقع والتواريخ قبل تسجيل الاعتماد")
+                        if datetime.date.fromisoformat(prepared)>datetime.date.fromisoformat(rec):raise ValueError("تاريخ الإعداد بعد التوصية")
+                        if submission_date and not datetime.date.fromisoformat(approved)<=datetime.date.fromisoformat(submission_date)<=saudi_today():raise ValueError("الرفع الفعلي بعد الاعتماد وليس في المستقبل")
                         if datetime.date.fromisoformat(rec)>datetime.date.fromisoformat(approved):raise ValueError("تاريخ التوصية بعد الاعتماد")
                         if datetime.date.fromisoformat(approved)>datetime.date.today():raise ValueError("لا تسجل اعتماداً مستقبلياً")
-                    save("approval",{"coordinator":coordinator,"sector":sector,"rec":rec,"approved":approved,"decision":decision.strip()})
+                    save("approval",{"coordinator":coordinator,"sector":sector,"ceo":ceo,"prepared":prepared,"plan_version":plan_version,"submission_owner":submission_owner,"contact":contact,"submission_date":submission_date,"signatures":signatures,"rec":rec,"approved":approved,"decision":decision.strip()})
                 except ValueError as e:st.error(str(e))
         st.caption("تسجيل بيانات قرار موجود خارج النظام؛ ليس توقيعاً إلكترونياً أو اعتماداً صادراً من المنصة.")
     else:
+        st.subheader("التقرير الشهري للجنة التنفيذية | نطاق القسم")
+        st.caption("منهجية 2027، ص2–3 من الملف: التجمع يعد تقريراً شهرياً للجنة التنفيذية يتضمن النتيجة والمستهدف والفجوة وأسبابها والتحسن والتصحيح. هذا التقرير يغطي مؤشرات القسم السبعة فقط؛ ليس تقرير التجمع الكامل أو تقرير المجالس الذي تعده إدارة الأداء.")
+        month=st.selectbox("شهر التقرير",list(range(1,13)),format_func=lambda m:f"{m:02d}/2027",key="ipc27_committee_month")
+        k=st.selectbox("المؤشر لمراجعة التقرير",KPIS,format_func=lambda k:k[1]+" · "+k[4],key="ipc27_committee_kpi")
+        mkey=f"monthlyreview:{k[0]}:{month}";mv=get(mkey)
+        with st.form("ipc27_"+mkey):
+            period_target=st.text_input("مستهدف الشهر إن ورد في المسار المعتمد (اختياري)",str(mv.get("target") if mv.get("target") is not None else ""),disabled=not editor)
+            target_source=st.text_input("مرجع مستهدف الشهر",mv.get("target_source",""),disabled=not editor)
+            reason=st.text_area("تفسير الفجوة أو تراجع الأداء أو عدم توفر النتيجة",mv.get("reason",""),disabled=not editor)
+            action=st.text_area("الإجراء التصحيحي ومتابعة إجراء الشهر السابق",mv.get("action",""),disabled=not editor)
+            owner=st.text_input("مالك الإجراء",mv.get("owner",""),disabled=not editor)
+            due=st.text_input("موعد الإنجاز YYYY-MM-DD",mv.get("due",""),disabled=not editor)
+            if st.form_submit_button("حفظ مراجعة الشهر",disabled=not editor):
+                try:
+                    t=parse_num(period_target)
+                    if t is not None and (not target_source.strip() or not cfg(k)):raise ValueError("المستهدف الشهري يحتاج مرجعاً وتعريفاً موثقاً")
+                    if due:datetime.date.fromisoformat(due)
+                    if action.strip() and not (owner.strip() and due):raise ValueError("الإجراء يحتاج مالكاً وموعداً")
+                    save(mkey,{"target":t,"target_source":target_source,"reason":reason,"action":action,"owner":owner,"due":due})
+                except ValueError as e:st.error(str(e))
+        committee=[]
+        for k in KPIS:
+            x=cfg(k);d=direction(k);rv=get(f"monthlyreview:{k[0]}:{month}")
+            actual=result(k,[month],str(month))
+            previous=result(k,[month-1],str(month-1)) if month>1 else None
+            t=rv.get("target") if rv.get("target_source") else None
+            improvement=(actual-previous)*(1 if d=="up" else -1) if actual is not None and previous is not None and d in ("up","down") else None
+            gap=max(0,(t-actual)*(1 if d=="up" else -1)) if actual is not None and t is not None and d in ("up","down") else None
+            peer=get("peer:"+str(k[0]))
+            due_period=saudi_today()>datetime.date(2027,month,calendar.monthrange(2027,month)[1])
+            status_text="غير مستحق بعد" if not due_period and actual is None else "لم ترد نتيجة / تحقق من الدورية" if actual is None else "نتيجة بلا مستهدف شهري موثق" if t is None else "غير قابل للتقييم" if gap is None else "فجوة" if gap else "محقق"
+            committee.append({"الرمز":k[1],"المؤشر":k[3],"الشهر":month,"النتيجة":actual,"مستهدف الشهر الموثق":t,"مستهدف الربع للمقارنة فقط":qtargets(x,d)[(month-1)//3],"الفجوة الشهرية":gap,"التحسن عن الشهر السابق":improvement,"المعيار المقارن 2026":peer.get("p12") if peer.get("direction")==d else None,"الحالة":status_text,"الأسباب":rv.get("reason",""),"الإجراء والمتابعة":rv.get("action",""),"المالك":rv.get("owner",""),"الموعد":rv.get("due","")})
+        st.dataframe(committee,hide_index=True,use_container_width=True)
+        st.download_button("تنزيل تقرير القسم الشهري للجنة التنفيذية CSV",csv_bytes(committee),f"IPC2027-committee-{month:02d}.csv","text/csv",use_container_width=True)
+        st.divider()
         st.subheader("مركز التقارير والتصدير")
         st.caption("يمكن تنزيل المسودات والتقارير الداخلية مباشرة؛ الاعتماد مطلوب فقط لتصدير نسخة الرفع المعتمدة.")
         rows=[]
@@ -662,7 +733,7 @@ def render_operational_plan(connect,user):
 
         a=get("approval")
         ready_count=sum(ready_for_approval(k) for k in KPIS)
-        approved=bool(a.get("decision")) and all(ok for _,ok in readiness_checks())
+        approved=all(a.get(v) for v in ("decision","sector","ceo","prepared","plan_version","submission_owner","contact","signatures","rec","approved","coordinator")) and all(ok for _,ok in readiness_checks())
         draft=[]
         for k in KPIS:
             x=cfg(k)
@@ -695,7 +766,7 @@ def render_operational_plan(connect,user):
         right.download_button("تقرير الالتزام التنظيمي CSV",csv_bytes(compliance_rows),"IPC2027-compliance.csv","text/csv",use_container_width=True)
         package=io.BytesIO()
         with zipfile.ZipFile(package,"w",compression=zipfile.ZIP_DEFLATED) as z:
-            for name,data in [("targets-DRAFT.csv",draft),("quarterly.csv",rows),("monthly.csv",monthly),("initiatives.csv",plan),("achievement.csv",achievement_rows),("compliance.csv",compliance_rows)]:
+            for name,data in [("targets-DRAFT.csv",draft),("quarterly.csv",rows),("monthly.csv",monthly),("initiatives.csv",plan),("achievement.csv",achievement_rows),("compliance.csv",compliance_rows),(f"committee-{month:02d}.csv",committee)]:
                 z.writestr(name,csv_bytes(data))
         st.download_button("تنزيل حزمة التقارير الداخلية كاملة ZIP",package.getvalue(),"IPC2027-internal-reports.zip","application/zip",use_container_width=True)
         st.markdown("#### 2. معاينة التقارير")
