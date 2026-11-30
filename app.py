@@ -1614,7 +1614,7 @@ with st.sidebar:
             <img src="{escape(photo_src, quote=True)}" alt="الصورة الشخصية"/>
         </div>
         <h3 style="margin: 0; font-weight: 900; font-size: 20px;">{escape(current_user['full_name'])}</h3>
-        <p style="margin: 4px 0 12px 0; font-size: 13px; opacity: 0.8;">{escape(current_user['section'])}</p>
+        <p style="margin: 4px 0 12px 0; font-size: 13px; opacity: 0.8;">قسم مكافحة العدوى · تجمع القصيم الصحي</p>
         <span style="background: rgba(16, 185, 129, 0.22); border: 1px solid #10b981; padding: 5px 14px; border-radius: 99px; font-size: 12px; font-weight: 800;">
             {role_title}
         </span>
@@ -1674,7 +1674,7 @@ st.markdown(f"""
                 <span class="live-dot"></span> قسم مكافحة العدوى · منصة التقارير الأسبوعية
             </div>
             <h1>مرحباً بك، {escape(current_user['full_name'])}</h1>
-            <p>{escape(current_user['section'])}<br/>كل جولة تُوثّق، وكل ممارسة آمنة تُحدث فرقاً في سلامة المرضى والعاملين.</p>
+            <p>متابعة الأداء التشغيلي ومؤشرات مكافحة العدوى والتقارير الدورية.</p>
         </div>
         <div class="hero-photo">
             <img src="https://images.unsplash.com/photo-1584515979956-d9f6e5d09982?auto=format&amp;fit=crop&amp;w=900&amp;q=85" alt="الوقاية والممارسات الصحية الآمنة"/>
