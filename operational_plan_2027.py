@@ -3,7 +3,7 @@
 import streamlit as st
 import json, csv, io, math, datetime, calendar, zipfile
 
-IPC_RELEASE = "2026.11.30-r3"
+IPC_RELEASE = "2026.11.30-r4"
 from html import escape
 
 KPIS = [
@@ -181,20 +181,38 @@ def render_operational_plan(connect,user):
         return "🟢 محقق" if (a>=t if direction(k)=="up" else a<=t) else "🔴 فجوة"
     def milestones():
         return [(p,q,get(f"milestone:{p[0]}:{q}")) for p in PROJECTS for q in range(1,5)]
-    st.markdown("""<div style="background:linear-gradient(115deg,#082b3d,#116b70);border-radius:22px;padding:28px;color:#fff;margin:10px 0 20px;text-align:right"><div style="color:#9ce4d9;font-weight:bold;letter-spacing:2px">IPC · STRATEGY &amp; PERFORMANCE 2027</div><h1 style="color:white;margin:8px 0">نبض الوقاية | ٢٠٢٧</h1><p style="color:#d9f3f0;margin:0">من الأهداف إلى الأثر · مركز قيادة الخطة التشغيلية لمكافحة العدوى</p><div style="margin-top:16px;color:#f5d99e">مسودة مقترحة · للاستخدام الداخلي · لا تعد اعتماداً رسمياً</div></div>""",unsafe_allow_html=True)
+    st.markdown("""<style>[data-testid="stMetric"]{background:#fff;border:1px solid #dce6eb;border-radius:14px;padding:14px 16px;min-height:100px}[data-testid="stMetricValue"]{color:#0e5260;font-variant-numeric:tabular-nums}[data-testid="stMetricLabel"]{color:#40566a}[data-testid="stForm"]{background:rgba(255,255,255,.75);border:1px solid #dce6eb;border-radius:14px}[data-testid="stDataFrame"]{border-radius:12px;overflow:hidden}</style><div style="background:linear-gradient(115deg,#082b3d,#116b70);border-radius:22px;padding:28px;color:#fff;margin:10px 0 20px;text-align:right"><div style="color:#9ce4d9;font-weight:bold;letter-spacing:2px">IPC · STRATEGY &amp; PERFORMANCE 2027</div><h1 style="color:white;margin:8px 0">نبض الوقاية | ٢٠٢٧</h1><p style="color:#d9f3f0;margin:0">من الأهداف إلى الأثر · مركز قيادة الخطة التشغيلية لمكافحة العدوى</p><div style="margin-top:16px;color:#f5d99e">مسودة مقترحة · للاستخدام الداخلي · لا تعد اعتماداً رسمياً</div></div>""",unsafe_allow_html=True)
     if st.session_state.pop("ipc27_notice",None):st.success("تم حفظ التحديث")
     if not editor:st.caption("صلاحية استعراض؛ التعديل لرئيس القسم أو المدير")
     st.caption("إصدار الخطة: "+IPC_RELEASE)
     st.caption("البيانات مجمعة فقط. لا تدخل أسماء مرضى أو أرقام ملفات أو معلومات تعريفية. لا تُغني هذه اللوحة عن قنوات الإبلاغ الرسمية.")
-    page=st.radio("مساحة العمل",["القيادة","الأهداف والمبادرات","المستهدفات","الرصد والأداء","المخاطر والتصحيح","الموارد والاعتماد","التقارير والمراجع"],horizontal=True,key="ipc27_page")
+    pages=["القيادة","الأهداف والمبادرات","المستهدفات","الرصد والأداء","المخاطر والتصحيح","الموارد والاعتماد","التقارير والمراجع"]
+    names={"القيادة":"01 · القيادة التنفيذية","الأهداف والمبادرات":"02 · الأهداف والتنفيذ","المستهدفات":"03 · مختبر المستهدفات","الرصد والأداء":"04 · الترصد والأداء","المخاطر والتصحيح":"05 · المخاطر والتحسين","الموارد والاعتماد":"06 · الجاهزية والاعتماد","التقارير والمراجع":"07 · مركز التقارير"}
+    with st.sidebar:
+        st.markdown("#### مسار الخطة التشغيلية")
+        page=st.radio("التنقل بين أقسام الخطة",pages,format_func=lambda p:names[p],key="ipc27_page",label_visibility="collapsed")
+    st.markdown("### "+names[page])
+    st.caption("حالة الخطة: "+("تم تسجيل قرار اعتماد خارجي" if get("approval").get("decision") else "مسودة قيد الإعداد والمراجعة"))
     if page=="القيادة":
         q=st.selectbox("الربع المعروض",[1,2,3,4],key="ipc27_dashq")
         ms=milestones();done=sum(v.get("status")=="مكتمل" for _,_,v in ms)
         ready=sum(final(k) is not None for k in KPIS)
         measured=sum(quarter(k,q) is not None for k in KPIS)
         gaps=sum(status(k,q).startswith("🔴") for k in KPIS)
-        cols=st.columns(5)
-        for c,l,v in zip(cols,["أهداف مقترحة","مؤشرات محددة","مستهدفات محسوبة","معالم مكتملة","فجوات الربع"],["9","7",f"{ready}/7",f"{done}/56",str(gaps)]):c.metric(l,v)
+        cols=st.columns(4)
+        documented=sum(ready_for_approval(k) for k in KPIS)
+        for c,l,v in zip(cols,["جاهزية المؤشرات","مستهدفات محسوبة","معالم مكتملة","تغطية القياس"],[f"{documented}/7",f"{ready}/7",f"{done}/56",f"{measured}/7"]):c.metric(l,v)
+        st.caption("9 أهداف تشغيلية مقترحة · 14 مبادرة · 56 معلماً تنفيذياً · 7 مؤشرات من نموذج الرفع")
+        ratios=[achieved(cfg(k).get("b"),qtargets(cfg(k),direction(k))[q-1],quarter(k,q),direction(k)) for k in KPIS]
+        available=[v for v in ratios if v is not None]
+        regulatory=[k for k in KPIS if "QFR" in k[2] or "SOF" in k[2]]
+        comparable=[k for k in regulatory if cfg(k).get("mode")!="count" and cfg(k).get("n") is not None and quarter(k,q) is not None]
+        compliant=[k for k in comparable if (quarter(k,q)>=cfg(k)["n"] if direction(k)=="up" else quarter(k,q)<=cfg(k)["n"])]
+        c=st.columns(3)
+        c[0].metric("تحقيق متساوي الأوزان",f"{sum(available)/len(available):.1f}%" if len(available)==len(KPIS) else "غير مكتمل")
+        c[1].metric("الالتزام الوطني",f"{len(compliant)}/{len(comparable)}" if comparable else "لا قياس")
+        c[2].metric("فجوات الفترة",gaps if any(qtargets(cfg(k),direction(k))[q-1] is not None and quarter(k,q) is not None for k in KPIS) else "لا قياس")
+        st.caption(f"تغطية احتساب التحقيق: {len(available)}/7؛ الالتزام يغطي {len(comparable)}/{len(regulatory)} من المؤشرات التنظيمية. لا يُعرض متوسط كلي ناقص على أنه نتيجة الخطة.")
         st.progress(done/56,text=f"إنجاز المعالم: {done} من 56")
         st.caption(f"تغطية القياس للربع: {measured}/7؛ غياب البيانات لا يعني صفراً أو تحقيقاً.")
         rows=[]
@@ -242,7 +260,7 @@ def render_operational_plan(connect,user):
         c[0].metric("تنبيهات أداء الربع",len(actionable))
         c[1].metric("مخاطر مرتفعة مفتوحة",len(risk_rows))
         c[2].metric("تصحيحات متأخرة",len(overdue_cars))
-        st.caption("درجة الخطر المرتفع 15 من 25: حد تشغيلي مقترح. لا يعتبر غياب القياس أداءً سليماً.")
+        st.caption("وفق نموذج تطوير الخطة: مرتفع 15 فأكثر، متوسط 8–14، منخفض 7 فأقل. لا يعتبر غياب القياس أداءً سليماً.")
         if actionable:st.dataframe(actionable,use_container_width=True,hide_index=True)
         if risk_rows:
             with st.expander("المخاطر المرتفعة المفتوحة"):
@@ -274,7 +292,19 @@ def render_operational_plan(connect,user):
         st.dataframe(coverage,use_container_width=True,hide_index=True)
     elif page=="الأهداف والمبادرات":
         st.subheader("خريطة الأهداف الاستراتيجية والتشغيلية")
-        st.caption("المرجع الجامع المقترح SO-01: الجودة والسلامة / خفض العدوى وتحسين الممارسات. النص الاستراتيجي النهائي يحتاج اعتماد التجمع. الأولوية المقترحة: عالية.")
+        st.caption("الأهداف التالية مقترحة من القسم. يُنقل النص الاستراتيجي كما ورد في المرجع المعتمد، وفق نموذج تطوير الخطة، ص4–5.")
+        strategic=get("strategic:SO-01")
+        with st.expander("المرجعية الاستراتيجية | SO-01"):
+            with st.form("ipc27_strategy"):
+                source=st.text_input("مصدر المرجعية",strategic.get("source",""),disabled=not editor)
+                wording=st.text_area("النص المعتمد حرفياً",strategic.get("wording",""),disabled=not editor)
+                doc=st.text_input("مرجع الوثيقة والإصدار",strategic.get("doc",""),disabled=not editor)
+                if st.form_submit_button("حفظ المرجعية",disabled=not editor):
+                    if get("approval").get("decision"):st.error("ألغ تسجيل الاعتماد أولاً قبل تعديل المرجعية")
+                    elif not all(v.strip() for v in (source,wording,doc)):st.error("أكمل المصدر والنص والوثيقة")
+                    else:save("strategic:SO-01",{"source":source,"wording":wording,"doc":doc})
+            if strategic.get("wording"):st.write(strategic["wording"])
+        st.dataframe([{"الهدف":g[0]+" · "+g[2],"الارتباط الاستراتيجي":"SO-01 (مقترح)","المؤشر":g[1],"المالك":g[3],"المبادرات":sum(p[1]==g[0] for p in PROJECTS),"الأولوية":"عالية (مقترحة)"} for g in GOALS],hide_index=True,use_container_width=True)
         for g in GOALS:
             with st.expander(f"{g[0]} | {g[2]}"):
                 st.write(f"المالك المقترح: {g[3]} | المرجع: {g[4]} | المؤشر: {g[1]}")
