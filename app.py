@@ -1654,6 +1654,14 @@ with st.sidebar:
     if st.button("🚪 تسجيل الخروج الآمن", use_container_width=True):
         logout()
 
+# Independent operational-plan workspace after existing authentication.
+with st.sidebar:
+    workspace = st.radio("مساحة العمل", ["التقارير الأسبوعية", "نبض الوقاية | الخطة التشغيلية 2027"], key="ipc_workspace")
+if workspace == "نبض الوقاية | الخطة التشغيلية 2027":
+    from operational_plan_2027 import render_operational_plan
+    render_operational_plan(get_db_connection, current_user)
+    st.stop()
+
 # البانر البانورامي المصور
 st.markdown(f"""
 <div class="exec-banner">
