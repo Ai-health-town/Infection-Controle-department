@@ -3,7 +3,7 @@
 import streamlit as st
 import json, csv, io, math, datetime, calendar, zipfile
 
-IPC_RELEASE = "2026.11.30-r11"
+IPC_RELEASE = "2026.11.30-r12"
 PLAN_SOURCE = "IPC_Operational Plan 2027.pptx"
 PLAN_VERSION = "IPC-2027-source-2026-11-30"
 from html import escape
@@ -70,7 +70,7 @@ PROJECTS=[
 ]
 RISKS=[
 ("R-01","IN-09","اختلاف التعاريف أو المقامات بين المنشآت",4,5,"توحيد بطاقات القياس والتحقق من النطاق والمقامات","وحدة الترصد"),
-("R-02","IN-10","عدم اكتمال بيانات 2026 أو تأخر البطاقات",4,4,"طلب البطاقات والقيم المرجعية وتفعيل مسار Q1 عند انعدام الأساس","إدارة الأداء"),
+("R-02","IN-10","عدم اكتمال بيانات 2026 أو تأخر البطاقات",4,4,"توثيق إقفال الأساس الوارد في الملف وطلب البطاقات والقيم المرجعية ومراجعة الفروق","إدارة الأداء"),
 ("R-03","IN-03","نقص المستلزمات أو تأخر الإمداد",3,5,"حصر الاحتياج ومخزون الأمان والتصعيد للإمداد","الإمداد + التمريض"),
 ("R-04","IN-07","تأخر الإبلاغ عن التفشي",3,5,"اختبار قنوات الإبلاغ والتصعيد ومحاكاة الاستجابة","فريق RRT"),
 ("R-05","IN-01","تحيز الملاحظة أو تفاوت المراقبين",4,3,"تدريب المراقبين ومراجعة توزيع الفرص والتحقق","نظافة الأيدي"),
@@ -199,14 +199,27 @@ def render_operational_plan(connect,user):
         return result(k,range(q*3-2,q*3+1),f"Q{q}")
     def annual(k):return result(k,range(1,13),"Y")
     def final(k):return PLAN_VALUES[k[0]][2]
+    def goal_status(k,a,t):
+        if a is None or t is None:return "لا نتيجة قابلة للتقييم"
+        return "محقق" if (a>=t if direction(k)=="up" else a<=t) else "غير محقق"
+    def annual_goal_rows():
+        rows=[]
+        for k in KPIS:
+            b,n,t,qs,printed,g=PLAN_VALUES[k[0]]
+            a=annual(k)
+            rows.append({"الرمز":k[1],"المؤشر":k[4],"الأساس في الملف":b,"الوطني في الملف":n,"السنوي في الجدول":t,"الحد في نص الهدف":g,"الفرق (جدول − نص)":round(t-g,4),"النتيجة السنوية":a,"بلوغ الجدول":goal_status(k,a,t),"بلوغ نص الهدف":goal_status(k,a,g),"مرجع":PLAN_SOURCE})
+        return rows
+    def approval_current():
+        a=get("approval")
+        return bool(a.get("decision") and a.get("source_version")==PLAN_VERSION and all(a.get(v) for v in ("sector","ceo","prepared","plan_version","submission_owner","contact","signatures","rec","approved","coordinator")) and all(ok for _,ok in readiness_checks()))
     def status(k,q):
         x=cfg(k);t=qtargets(x,direction(k))[q-1];a=quarter(k,q)
         if a is None:return "⚪ لا بيانات"
         if t is None:return "⚪ دون مستهدف"
         return "🟢 محقق" if (a>=t if direction(k)=="up" else a<=t) else "🔴 فجوة"
     def readiness_checks():
-        strategic=get("strategic:SO-01")
         reviews=get("readiness:review")
+        if reviews.get("source_version")!=PLAN_VERSION:reviews={}
         linked=all(any(p[1]==g[0] for p in PROJECTS) and bool(g[1]) for g in GOALS)
         resource_count=sum(bool(get("resource:"+p[0]).get("qty")) and bool(get("resource:"+p[0]).get("funding")) for p in PROJECTS)
         return [
@@ -231,7 +244,7 @@ def render_operational_plan(connect,user):
         st.markdown("#### مسار الخطة التشغيلية")
         page=st.radio("أقسام الخطة التشغيلية",pages,format_func=lambda p:names[p],key="ipc27_page",label_visibility="collapsed")
     st.markdown("### "+names[page])
-    st.caption("حالة الخطة: "+("تم تسجيل قرار اعتماد خارجي" if get("approval").get("decision") else "مسودة قيد الإعداد والمراجعة"))
+    st.caption("حالة الخطة: "+("تم تسجيل قرار اعتماد خارجي مطابق للمرجع الحالي" if approval_current() else "مرجع القسم معتمد للتخطيط؛ الاعتماد الخارجي غير مكتمل"))
     if page=="القيادة":
         q=st.selectbox("الربع المعروض",[1,2,3,4],key="ipc27_dashq")
         ms=milestones();done=sum(v.get("status")=="مكتمل" for _,_,v in ms)
@@ -245,6 +258,10 @@ def render_operational_plan(connect,user):
         st.subheader("المستهدفات السنوية والربعية | الملف الرئيسي")
         st.dataframe([{"المؤشر":k[4],"الأساس 2026":PLAN_VALUES[k[0]][0],"الوطني":PLAN_VALUES[k[0]][1],"مستهدف 2027":PLAN_VALUES[k[0]][2],"Q1":PLAN_VALUES[k[0]][3][0],"Q2":PLAN_VALUES[k[0]][3][1],"Q3":PLAN_VALUES[k[0]][3][2],"Q4":PLAN_VALUES[k[0]][3][3],"النتيجة السنوية":annual(k)} for k in KPIS],hide_index=True,use_container_width=True)
         st.caption("المستهدفات كما وردت في جدول الملف؛ بيانات الأداء الفعلية لا تُستبدل بالأساس، والفروق مع الأهداف النصية موثقة في صفحة المؤشرات.")
+        st.caption("خطوط الأساس من ملف القسم؛ لا تُعد نتائج 2026 النهائية محققة قبل الإقفال والتوثيق. المستهدف الوطني هنا كما ورد في ملف القسم.")
+        with st.expander("تقييم بلوغ الأهداف السنوية والحدود النصية"):
+            st.dataframe(annual_goal_rows(),hide_index=True,use_container_width=True)
+            st.caption("التقييم مستقل للجدول ونص الهدف؛ في المؤشر 63 قد يتحقق الجدول دون تحقق النص.")
         ratios=[achieved(cfg(k).get("b"),qtargets(cfg(k),direction(k))[q-1],quarter(k,q),direction(k)) for k in KPIS]
         available=[v for v in ratios if v is not None]
         regulatory=[k for k in KPIS if "QFR" in k[2] or "SOF" in k[2]]
@@ -419,6 +436,14 @@ def render_operational_plan(connect,user):
         if fin!=goal:st.warning("فرق بين جدول المستهدفات وشريحة الأهداف. متابعة الجدول تستخدم القيمة "+fmt(fin)+"، والهدف النصي يبقى "+fmt(goal)+". يلزم توثيق المراجعة قبل الرفع.")
         if k[0]==58:st.warning("خلية المحسوب في المصدر تظهر «0. 5»؛ لم تُفسر أو تُصحح تلقائياً.")
         if k[0]==63:st.warning("الحد الجدولي 0.60 أعلى من الحد النصي 0.595؛ بلوغ الجدول لا يثبت بلوغ الهدف النصي.")
+        with st.expander("مراجعة حسابية للملف الرئيسي | جميع المؤشرات"):
+            audit=[]
+            for item in KPIS:
+                base,national,annual_t,quarters,cell,goal_t=PLAN_VALUES[item[0]]
+                expected=base+(100-base)*.15 if item[0]==52 else base*.85
+                audit.append({"المؤشر":item[0],"المحسوب في الملف (نص الخلية)":cell,"التغير من الأساس إلى الحد النصي":round(goal_t-base,4),"السنوي في الجدول":annual_t,"الحد النصي":goal_t,"فرق الجدول عن النص":round(annual_t-goal_t,4),"النتيجة بافتراض مرجع 100% أو صفر":round(expected,4),"المراجعة":"خلية ملتبسة؛ توثيق مطلوب" if item[0]==58 else "فرق دقة أو تقريب يحتاج مراجعة" if annual_t!=goal_t else "متطابق جدولياً ونصياً"})
+            st.dataframe(audit,hide_index=True,use_container_width=True)
+            st.caption("الافتراض الحسابي 100% لنظافة اليدين وصفر لبقية المؤشرات يستنتج من صياغة الأهداف فقط، وليس قيمة مرجعية معتمدة من الشركة. لا يستبدل أي رقم من الملف. عمود المحسوب يبدو في معظم الصفوف مقدار التحسن لا المستهدف المحسوب؛ خلية 58 تحتاج تصحيحاً من صاحب الملف.")
         with st.form("ipc27_kpi_"+str(k[0])):
             r=st.text_input("القيمة المرجعية المعتمدة من الشركة (غير واردة صراحة)",str(x.get("r") if x.get("r") is not None else ""),disabled=not editor)
             unit=st.text_input("وحدة بطاقة المؤشر",x.get("unit",k[7]),disabled=not editor)
@@ -703,6 +728,7 @@ def render_operational_plan(connect,user):
         st.subheader("بوابة الجاهزية والاعتماد")
         checks=readiness_checks()
         reviews=get("readiness:review")
+        if reviews.get("source_version")!=PLAN_VERSION:reviews={}
         with st.form("ipc27_readiness_review"):
             links=st.checkbox("تمت مراجعة ربط الأهداف بالمؤشرات والمبادرات",reviews.get("links",False),disabled=not editor)
             financial=st.checkbox("تمت مواءمة الموارد مع خطة الأعمال المالية",reviews.get("financial",False),disabled=not editor)
@@ -712,7 +738,7 @@ def render_operational_plan(connect,user):
             if st.form_submit_button("حفظ مراجعة الجاهزية",disabled=not editor):
                 if get("approval").get("decision"):st.error("ألغ تسجيل الاعتماد أولاً")
                 elif any((links,financial,risks,projects)) and not evidence.strip():st.error("مرجع المراجعة مطلوب")
-                else:save("readiness:review",{"links":links,"financial":financial,"risks":risks,"projects":projects,"evidence":evidence})
+                else:save("readiness:review",{"links":links,"financial":financial,"risks":risks,"projects":projects,"evidence":evidence,"source_version":PLAN_VERSION})
         ready=all(ok for _,ok in checks)
         passed=sum(bool(ok) for _,ok in checks)
         st.progress(passed/len(checks),text=f"جاهزية اللجنة التنفيذية: {passed}/{len(checks)}")
@@ -740,7 +766,7 @@ def render_operational_plan(connect,user):
                         if submission_date and not datetime.date.fromisoformat(approved)<=datetime.date.fromisoformat(submission_date)<=saudi_today():raise ValueError("الرفع الفعلي بعد الاعتماد وليس في المستقبل")
                         if datetime.date.fromisoformat(rec)>datetime.date.fromisoformat(approved):raise ValueError("تاريخ التوصية بعد الاعتماد")
                         if datetime.date.fromisoformat(approved)>datetime.date.today():raise ValueError("لا تسجل اعتماداً مستقبلياً")
-                    save("approval",{"coordinator":coordinator,"sector":sector,"ceo":ceo,"prepared":prepared,"plan_version":plan_version,"submission_owner":submission_owner,"contact":contact,"submission_date":submission_date,"signatures":signatures,"rec":rec,"approved":approved,"decision":decision.strip()})
+                    save("approval",{"coordinator":coordinator,"sector":sector,"ceo":ceo,"prepared":prepared,"plan_version":plan_version,"submission_owner":submission_owner,"contact":contact,"submission_date":submission_date,"signatures":signatures,"rec":rec,"approved":approved,"decision":decision.strip(),"source_version":PLAN_VERSION})
                 except ValueError as e:st.error(str(e))
         st.caption("تسجيل بيانات قرار موجود خارج النظام؛ ليس توقيعاً إلكترونياً أو اعتماداً صادراً من المنصة.")
     else:
@@ -798,7 +824,7 @@ def render_operational_plan(connect,user):
 
         a=get("approval")
         ready_count=sum(ready_for_approval(k) for k in KPIS)
-        approved=all(a.get(v) for v in ("decision","sector","ceo","prepared","plan_version","submission_owner","contact","signatures","rec","approved","coordinator")) and all(ok for _,ok in readiness_checks())
+        approved=approval_current()
         draft=[]
         for k in KPIS:
             x=cfg(k)
@@ -829,14 +855,16 @@ def render_operational_plan(connect,user):
         right.download_button("تنزيل المبادرات والمعالم CSV",csv_bytes(plan),"IPC2027-initiatives.csv","text/csv",use_container_width=True)
         left.download_button("تقرير التحقيق المستقل CSV",csv_bytes(achievement_rows),"IPC2027-achievement.csv","text/csv",use_container_width=True)
         right.download_button("تقرير الالتزام التنظيمي CSV",csv_bytes(compliance_rows),"IPC2027-compliance.csv","text/csv",use_container_width=True)
+        annual_rows=annual_goal_rows()
+        st.download_button("تقرير بلوغ الأهداف السنوية والحدود النصية CSV",csv_bytes(annual_rows),"IPC2027-annual-goals.csv","text/csv",use_container_width=True)
         package=io.BytesIO()
         with zipfile.ZipFile(package,"w",compression=zipfile.ZIP_DEFLATED) as z:
-            for name,data in [("targets-DRAFT.csv",draft),("quarterly.csv",rows),("monthly.csv",monthly),("initiatives.csv",plan),("achievement.csv",achievement_rows),("compliance.csv",compliance_rows),(f"committee-{month:02d}.csv",committee)]:
+            for name,data in [("targets-DRAFT.csv",draft),("quarterly.csv",rows),("monthly.csv",monthly),("initiatives.csv",plan),("achievement.csv",achievement_rows),("compliance.csv",compliance_rows),("annual-goals.csv",annual_rows),(f"committee-{month:02d}.csv",committee)]:
                 z.writestr(name,csv_bytes(data))
         st.download_button("تنزيل حزمة التقارير الداخلية كاملة ZIP",package.getvalue(),"IPC2027-internal-reports.zip","application/zip",use_container_width=True)
         st.markdown("#### 2. معاينة التقارير")
-        choice=st.selectbox("اختر التقرير",["مسودة المستهدفات","التقرير الربعي","الرصد الشهري","المبادرات والمعالم","التحقيق","الالتزام التنظيمي"],key="ipc27_report_preview")
-        preview={"مسودة المستهدفات":draft,"التقرير الربعي":rows,"الرصد الشهري":monthly,"المبادرات والمعالم":plan,"التحقيق":achievement_rows,"الالتزام التنظيمي":compliance_rows}[choice]
+        choice=st.selectbox("اختر التقرير",["مسودة المستهدفات","التقرير الربعي","الرصد الشهري","المبادرات والمعالم","التحقيق","الالتزام التنظيمي","بلوغ الأهداف السنوية"],key="ipc27_report_preview")
+        preview={"مسودة المستهدفات":draft,"التقرير الربعي":rows,"الرصد الشهري":monthly,"المبادرات والمعالم":plan,"التحقيق":achievement_rows,"الالتزام التنظيمي":compliance_rows,"بلوغ الأهداف السنوية":annual_rows}[choice]
         st.dataframe(preview,hide_index=True,use_container_width=True)
         st.markdown("#### 3. نسخة الرفع بعد الاعتماد")
         if approved:
@@ -853,6 +881,7 @@ def render_operational_plan(connect,user):
             for label,ok in readiness_checks():
                 if not ok:st.caption("متطلب غير مكتمل: "+label)
             if not a.get("decision"):st.write("قرار الاعتماد الخارجي: لم يسجل بعد.")
+            elif a.get("source_version")!=PLAN_VERSION:st.write("قرار الاعتماد السابق غير مرتبط بإصدار المرجع الحالي؛ يلزم توثيق المطابقة قبل الرفع.")
             st.caption("لا يلزم تسجيل قرار غير صادر. استكمل البيانات في المستهدفات وسجل القرار الفعلي في الموارد والاعتماد.")
         if editor:
             c=connect()
