@@ -17,10 +17,11 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 # إعدادات المنصة الأساسية
 # ---------------------------------------------------------
 st.set_page_config(
-    page_title="بوابة مكافحة العدوى | Infection Control Portal",
+    page_title="نبض الوقاية 2027 | مكافحة العدوى",
     page_icon="🏥",
     layout="wide",
-    initial_sidebar_state="expanded"
+    initial_sidebar_state="expanded",
+    menu_items={"Get Help": None, "Report a bug": None, "About": "مركز الأداء التشغيلي لمكافحة العدوى · تجمع القصيم الصحي"}
 )
 
 # ---------------------------------------------------------
@@ -39,6 +40,10 @@ st.markdown("""
     /* إخفاء قوائم Streamlit الافتراضية لمظهر مؤسسي خالص */
     #MainMenu {visibility: hidden;}
     footer {visibility: hidden;}
+    [data-testid="stToolbarActions"], [data-testid="stAppToolbar"] [data-testid="stToolbarActions"], [data-testid="stDecoration"], [data-testid="stStatusWidget"], [data-testid="stAppDeployButton"], .stAppDeployButton {display:none !important;}
+    /* Keep sidebar open/close controls and accessibility intact. */
+    [data-testid="stHeader"] {background: transparent !important;}
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after {animation-duration: 0.01ms !important; transition-duration: 0.01ms !important;} }
     
     /* خلفية طبية راقية بلمسة هندسية ناعمة */
     .stApp {
@@ -1605,6 +1610,9 @@ is_head_or_admin = current_user['role'] in ['admin', 'head_employee']
 
 # الشريط الجانبي
 with st.sidebar:
+    st.markdown("### نبض الوقاية · 2027")
+    workspace = st.radio("مساحة العمل", ["نبض الوقاية | الخطة التشغيلية 2027", "التقارير الأسبوعية"], key="ipc_workspace")
+    st.divider()
     photo_src = current_user.get('photo_url') or 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?auto=format&fit=crop&w=400&q=80'
     role_title = "👑 رئيس قسم مكافحة العدوى" if is_head_or_admin else "🛡️ أخصائي مكافحة عدوى"
     
@@ -1625,8 +1633,8 @@ with st.sidebar:
     
     # إذا كان المستخدم هو د. الوليد الرقيبة (رئيس القسم)، يظهر له مفتاح تبديل سريع + خيار جمع الواجهتين معاً
     selected_view_mode = "both"
-    if is_head_or_admin:
-        st.markdown("#### 🎛️ وضع العرض لرئيس القسم")
+    if is_head_or_admin and workspace == "التقارير الأسبوعية":
+        st.markdown("#### وضع العرض للتقارير الأسبوعية")
         view_choice = st.radio(
             "اختر طريقة استعراض المنصة:",
             [
@@ -1654,9 +1662,7 @@ with st.sidebar:
     if st.button("🚪 تسجيل الخروج الآمن", use_container_width=True):
         logout()
 
-# Independent operational-plan workspace after existing authentication.
-with st.sidebar:
-    workspace = st.radio("مساحة العمل", ["التقارير الأسبوعية", "نبض الوقاية | الخطة التشغيلية 2027"], key="ipc_workspace")
+# Operational plan is the primary authenticated workspace.
 if workspace == "نبض الوقاية | الخطة التشغيلية 2027":
     from operational_plan_2027 import render_operational_plan, IPC_RELEASE
     st.sidebar.caption("نبض الوقاية · الإصدار " + IPC_RELEASE)
