@@ -3,7 +3,7 @@
 import streamlit as st
 import json, csv, io, math, datetime, calendar, zipfile
 
-IPC_RELEASE = "2026.11.30-r10"
+IPC_RELEASE = "2026.11.30-r11"
 PLAN_SOURCE = "IPC_Operational Plan 2027.pptx"
 PLAN_VERSION = "IPC-2027-source-2026-11-30"
 from html import escape
@@ -175,6 +175,9 @@ def render_operational_plan(connect,user):
             x.update({"mode":k[8],"factor":k[9],"unit":k[7]})
         return x
     def direction(k):return k[6]
+    def comparable_period(k):
+        x=cfg(k)
+        return x.get("mode")!="count" or (k[0]==62 and x.get("n")==0 and all(t==0 for t in x["plan_q"]))
     def ready_for_approval(k):
         x=cfg(k)
         # Source selection does not equal signed regulatory approval or full-year baseline validation.
@@ -239,10 +242,13 @@ def render_operational_plan(connect,user):
         documented=sum(ready_for_approval(k) for k in KPIS)
         for c,l,v in zip(cols,["جاهزية التوثيق والرفع","مستهدفات من الملف","معالم مكتملة","تغطية القياس"],[f"{documented}/7",f"{ready}/7",f"{done}/56",f"{measured}/7"]):c.metric(l,v)
         st.caption("7 أهداف استراتيجية · 7 أهداف تشغيلية · 7 مؤشرات من الملف الرئيسي · 14 مبادرة مساندة مقترحة و56 معلماً")
+        st.subheader("المستهدفات السنوية والربعية | الملف الرئيسي")
+        st.dataframe([{"المؤشر":k[4],"الأساس 2026":PLAN_VALUES[k[0]][0],"الوطني":PLAN_VALUES[k[0]][1],"مستهدف 2027":PLAN_VALUES[k[0]][2],"Q1":PLAN_VALUES[k[0]][3][0],"Q2":PLAN_VALUES[k[0]][3][1],"Q3":PLAN_VALUES[k[0]][3][2],"Q4":PLAN_VALUES[k[0]][3][3],"النتيجة السنوية":annual(k)} for k in KPIS],hide_index=True,use_container_width=True)
+        st.caption("المستهدفات كما وردت في جدول الملف؛ بيانات الأداء الفعلية لا تُستبدل بالأساس، والفروق مع الأهداف النصية موثقة في صفحة المؤشرات.")
         ratios=[achieved(cfg(k).get("b"),qtargets(cfg(k),direction(k))[q-1],quarter(k,q),direction(k)) for k in KPIS]
         available=[v for v in ratios if v is not None]
         regulatory=[k for k in KPIS if "QFR" in k[2] or "SOF" in k[2]]
-        comparable=[k for k in regulatory if cfg(k).get("mode")!="count" and cfg(k).get("n") is not None and quarter(k,q) is not None]
+        comparable=[k for k in regulatory if comparable_period(k) and cfg(k).get("n") is not None and quarter(k,q) is not None]
         compliant=[k for k in comparable if (quarter(k,q)>=cfg(k)["n"] if direction(k)=="up" else quarter(k,q)<=cfg(k)["n"])]
         c=st.columns(3)
         c[0].metric("تحقيق متساوي الأوزان",f"{sum(available)/len(available):.1f}%" if len(available)==len(KPIS) else "غير مكتمل")
@@ -271,7 +277,7 @@ def render_operational_plan(connect,user):
             t=qtargets(x,direction(k))[q-1];n=x.get("n")
             bad=status(k,q).startswith("🔴")
             worsening=previous is not None and a is not None and (a<previous if direction(k)=="up" else a>previous)
-            national_gap=x.get("mode")!="count" and a is not None and n is not None and ("QFR" in k[2] or "SOF" in k[2]) and (a<n if direction(k)=="up" else a>n)
+            national_gap=comparable_period(k) and a is not None and n is not None and ("QFR" in k[2] or "SOF" in k[2]) and (a<n if direction(k)=="up" else a>n)
             car=get(f"car:{k[0]}:{q}")
             reasons=[]
             if bad:reasons.append("فجوة المستهدف")
@@ -433,6 +439,7 @@ def render_operational_plan(connect,user):
                     if baseline_complete and (saudi_today()<datetime.date(2027,1,1) or not baseline_source.strip()):raise ValueError("إقفال 2026 بعد اكتمال السنة مع توثيق المصدر")
                     if R is not None and not reference_source.strip():raise ValueError("وثّق القيمة المرجعية")
                     if R is not None and ((k[6]=="up" and R<b) or (k[6]=="down" and R>b)):raise ValueError("راجع اتجاه القيمة المرجعية")
+                    if verified and mode=="count" and k[0]!=62:raise ValueError("المستهدفات في الملف لهذا المؤشر معدلات أو نسب، وليست مجموع أعداد؛ راجع البطاقة")
                     if verified and k[0]==52 and (mode=="count" or (mode=="ratio" and factor!=100)):raise ValueError("نظافة اليدين: نسبة مئوية بمعامل 100 عند التجميع")
                     if verified and k[0] in (58,59,60) and (mode=="count" or (mode=="ratio" and factor!=1000)):raise ValueError("معدل العدوى: معامل 1000 عند التجميع بحسب دليل الترصد")
                     if get("approval").get("decision"):raise ValueError("ألغِ تسجيل الاعتماد أولاً قبل تغيير التوثيق")
@@ -538,7 +545,7 @@ def render_operational_plan(connect,user):
         data=[]
         for q in range(1,5):
             a=quarter(k,q);t=qtargets(x,direction(k))[q-1];n=x.get("n")
-            compliance="يلزم حد الفترة" if x.get("mode")=="count" else "غير منطبق" if "QFR" not in k[2] and "SOF" not in k[2] else ("—" if None in (a,n) else ("ملتزم" if (a>=n if direction(k)=="up" else a<=n) else "غير ملتزم"))
+            compliance="يلزم حد الفترة" if not comparable_period(k) else "غير منطبق" if "QFR" not in k[2] and "SOF" not in k[2] else ("—" if None in (a,n) else ("ملتزم" if (a>=n if direction(k)=="up" else a<=n) else "غير ملتزم"))
             data.append({"الفترة":f"Q{q}","المستهدف":t,"النتيجة":a,"التحقيق %":achieved(x.get("b"),t,a,direction(k)),"الالتزام الوطني":compliance})
         st.dataframe(data,hide_index=True,use_container_width=True)
         if any(row["المستهدف"] is not None or row["النتيجة"] is not None for row in data):
@@ -548,6 +555,9 @@ def render_operational_plan(connect,user):
         c[0].metric("نتيجة السنة الكاملة",fmt(annual_actual))
         c[1].metric("المستهدف السنوي",fmt(annual_target))
         c[2].metric("تحقيق السنة %",fmt(achieved(x.get("b"),annual_target,annual_actual,direction(k))))
+        if annual_actual is not None:
+            text_goal=x["plan_goal"]
+            st.write("بلوغ الحد النصي للهدف: "+("محقق" if (annual_actual>=text_goal if direction(k)=="up" else annual_actual<=text_goal) else "غير محقق")+" | الحد: "+fmt(text_goal))
         if ("QFR" in k[2] or "SOF" in k[2]) and annual_actual is not None and x.get("n") is not None:
             st.write("الالتزام الوطني السنوي: "+("ملتزم" if (annual_actual>=x["n"] if direction(k)=="up" else annual_actual<=x["n"]) else "غير ملتزم"))
         st.caption("المقارنة تستخدم الأرقام الجدولية من الملف الرئيسي؛ لا تعتبر بلوغ الجدول إثباتاً لبلوغ الحد النصي عند اختلافهما.")
@@ -808,7 +818,7 @@ def render_operational_plan(connect,user):
                 achievement_rows.append({"الرمز":k[1],"المؤشر":k[4],"الفترة":f"Q{q}","خط الأساس":x.get("b"),"مستهدف الفترة":tv,"النتيجة":av,"التحقيق %":achieved(x.get("b"),tv,av,direction(k)),"الحالة":status(k,q)})
                 if "QFR" in k[2] or "SOF" in k[2]:
                     nv=x.get("n")
-                    label="حد الفترة غير محدد" if x.get("mode")=="count" else "غير قابل للتقييم" if av is None or nv is None else "ملتزم" if (av>=nv if direction(k)=="up" else av<=nv) else "غير ملتزم"
+                    label="حد الفترة غير محدد" if not comparable_period(k) else "غير قابل للتقييم" if av is None or nv is None else "ملتزم" if (av>=nv if direction(k)=="up" else av<=nv) else "غير ملتزم"
                     compliance_rows.append({"الرمز":k[1],"الإطار":k[2],"المؤشر":k[4],"الفترة":f"Q{q}","الوطني":nv,"النتيجة":av,"الالتزام":label})
         st.markdown("#### 1. تنزيل المسودات والتقارير الداخلية")
         st.info("متاحة الآن لجميع المستخدمين المصرح لهم. الخانات الفارغة تعني أن البيانات غير متاحة أو غير موثقة، وليست أصفاراً.")
@@ -851,4 +861,4 @@ def render_operational_plan(connect,user):
             finally:c.close()
             with st.expander("سجل آخر 100 تعديل"):st.dataframe(logs,use_container_width=True)
         with st.expander("المراجع والمنهجية",expanded=False):
-            st.markdown("**المرجع الرئيسي: IPC_Operational Plan 2027.pptx** — الشرائح 1–4: المرجعيات والأهداف والمؤشرات والمستهدفات.\\n\\n**منهجية الخطة التشغيلية للتجمعات الصحية 2027، نوفمبر 2026:** ص4–5، 8–11، 14 من الملف؛ خط أساس سنة كاملة، فجوة 15%، مسار ربعي، فصل التحقيق والالتزام.\n\n**نموذج تطوير الخطة التشغيلية 2027:** الشرائح 4–5، 12–13، 27–32.\n\n**نموذج مؤشرات الأداء ومستهدفات 2027:** الشرائح 2–3، 8–9، 19.\n\n**وقاية، HAI Surveillance Manual v3.0، سبتمبر 2026:** ص36 CLABSI، 54 CAUTI، 63 VAE، 157–210 الحزم، 221–225 المعدلات والتحقق.\n\n**IPC KSA:** أدلة ICA، Hand Hygiene، CAUTIoN، CLABSI، NVRS، إدارة التفشيات، BICSL، CSSD وصحة العاملين. [المكتبة العامة](https://ipcksa.com/).\n\nالمبادرات والملاك والمقاييس الداخلية ومواعيد المعالم مقترحات تصميمية وليست متطلبات وطنية أو اعتماداً. خطوط الأساس والمستهدفات الوطنية والسنوية والربعية مستوردة من الملف الرئيسي IPC_Operational Plan 2027.pptx. القيم المرجعية للشركة وبطاقات القياس ونتائج 2027 الفعلية تحتاج توثيقاً مستقلاً.")
+            st.markdown("**المرجع الرئيسي: IPC_Operational Plan 2027.pptx** — الشرائح 1–4: المرجعيات والأهداف والمؤشرات والمستهدفات.\n\n**منهجية الخطة التشغيلية للتجمعات الصحية 2027، نوفمبر 2026:** ص4–5، 8–11، 14 من الملف؛ خط أساس سنة كاملة، فجوة 15%، مسار ربعي، فصل التحقيق والالتزام.\n\n**نموذج تطوير الخطة التشغيلية 2027:** الشرائح 4–5، 12–13، 27–32.\n\n**نموذج مؤشرات الأداء ومستهدفات 2027:** الشرائح 2–3، 8–9، 19.\n\n**وقاية، HAI Surveillance Manual v3.0، سبتمبر 2026:** ص36 CLABSI، 54 CAUTI، 63 VAE، 157–210 الحزم، 221–225 المعدلات والتحقق.\n\n**IPC KSA:** أدلة ICA، Hand Hygiene، CAUTIoN، CLABSI، NVRS، إدارة التفشيات، BICSL، CSSD وصحة العاملين. [المكتبة العامة](https://ipcksa.com/).\n\nالمبادرات والملاك والمقاييس الداخلية ومواعيد المعالم مقترحات تصميمية وليست متطلبات وطنية أو اعتماداً. خطوط الأساس والمستهدفات الوطنية والسنوية والربعية مستوردة من الملف الرئيسي IPC_Operational Plan 2027.pptx. القيم المرجعية للشركة وبطاقات القياس ونتائج 2027 الفعلية تحتاج توثيقاً مستقلاً.")
