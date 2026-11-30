@@ -59,13 +59,22 @@ def parse_num(s):
         raise ValueError("أدخل قيمة رقمية غير سالبة ومحدودة")
     return v
 
+KPI_GUIDANCE={
+52:("فرص الالتزام ÷ الفرص المرصودة × 100؛ تحقق من نطاق الرصد والفئات.","نموذج الرفع 2027 ش8؛ IPC KSA دليل نظافة اليدين.","لا تفترض أن 100% هي القيمة المرجعية الرسمية؛ مثال المنهجية ليس بطاقة المؤشر."),
+58:("حالات CAUTI ÷ أيام القسطرة البولية × 1000.","وقاية v3.0، ص54 و221؛ QFR-32.","لا تستخدم معدل استخدام القسطرة بدلاً من معدل العدوى."),
+59:("حالات CLABSI للبالغين ÷ أيام الخط المركزي للبالغين × 1000.","وقاية v3.0، ص36 و221؛ QFR-33/SOF-19.","مرجع تاريخي GDIPC 2025 للعناية المركزة للبالغين: 0–0.9 = 100% من درجة التقييم؛ >0.9–1.8 = 50%؛ >1.8 = 0%. ليست مستهدفات HHC 2027."),
+60:("حالات CLABSI في NICU ÷ أيام الخط المركزي NICU × 1000؛ تحقق من فئات الوزن والنطاق.","وقاية v3.0، ص36 و221؛ QFR-34.","GDIPC 2025 تاريخياً: 0–1.12 = 100% من درجة التقييم؛ >1.12–2.22 = 50%؛ >2.22 = 0%. ليست مستهدفات HHC 2027."),
+61:("PVAP حالة محددة ضمن VAE؛ بطاقة QFR-35 تحدد الفئة والبسط والمقام.","وقاية v3.0، فصل Adult VAE ص63؛ نموذج الرفع ش9.","لا تستبدل PVAP بمعدل VAE الكلي أو VAP."),
+62:("تعريف Hospital Acquired Infection Outbreak واتجاهه ووحدته تحتاج بطاقة QFR-36.","نموذج الرفع ش9؛ GDIPC 2025 ص7320 من ملف IPC KSA المجمع.","بطاقة 2025 تقيس سرعة الكشف والاحتواء بنسبة؛ لا تفترض أن QFR-36 عدد تفشيات أو نفس النسبة. لا تحفز إخفاء البلاغات."),
+63:("CLABSI Rate ضمن HQI(3.3.1) له نطاق مستقل عن 59 و60.","نموذج الرفع ش9؛ وقاية v3.0 ص221 للمعدل العام.","لا تنسخ أو تجمع نتائج 59 و60 دون تعريف HQI.")
+}
 def target(b,n,r,d):
-    if None in (b,n,r): return None,None
+    if None in (b,n,r) or d not in ("up","down"): return None,None
     calc=b+.15*(r-b)
     return calc, (max(calc,n) if d=="up" else min(calc,n))
 
 def achieved(b,t,a,d):
-    if None in (b,t,a): return None
+    if None in (b,t,a) or d not in ("up","down"): return None
     sign=1 if d=="up" else -1
     needed=sign*(t-b)
     if needed<0: return None
@@ -126,7 +135,17 @@ def render_operational_plan(connect,user):
         st.rerun()
     def cfg(k):
         x=get("kpi:"+str(k[0]))
-        return x if x.get("verified") else {}
+        if not x.get("verified"):return {}
+        if k[0]==62 and x.get("direction") not in ("up","down"):return {}
+        return x
+    def direction(k):
+        return cfg(k).get("direction",k[6] if k[0]!=62 else "unknown")
+    def ready_for_approval(k):
+        x=cfg(k)
+        if not x or not x.get("national_source") or not x.get("reference_source"):return False
+        if x.get("n") is None or x.get("r") is None:return False
+        if x.get("fallback") and x.get("b") is None:return bool(x.get("baseline_source"))
+        return final(k) is not None and bool(x.get("baseline_source")) and bool(x.get("baseline_complete"))
     def result(k,months,period):
         x=cfg(k)
         if not x:return None
@@ -143,12 +162,12 @@ def render_operational_plan(connect,user):
     def quarter(k,q):
         return result(k,range(q*3-2,q*3+1),f"Q{q}")
     def annual(k):return result(k,range(1,13),"Y")
-    def final(k):return target(cfg(k).get("b"),cfg(k).get("n"),cfg(k).get("r"),k[6])[1]
+    def final(k):return target(cfg(k).get("b"),cfg(k).get("n"),cfg(k).get("r"),direction(k))[1]
     def status(k,q):
-        x=cfg(k);t=qtargets(x,k[6])[q-1];a=quarter(k,q)
+        x=cfg(k);t=qtargets(x,direction(k))[q-1];a=quarter(k,q)
         if a is None:return "⚪ لا بيانات"
         if t is None:return "⚪ دون مستهدف"
-        return "🟢 محقق" if (a>=t if k[6]=="up" else a<=t) else "🔴 فجوة"
+        return "🟢 محقق" if (a>=t if direction(k)=="up" else a<=t) else "🔴 فجوة"
     def milestones():
         return [(p,q,get(f"milestone:{p[0]}:{q}")) for p in PROJECTS for q in range(1,5)]
     st.markdown("""<div style="background:linear-gradient(115deg,#082b3d,#116b70);border-radius:22px;padding:28px;color:#fff;margin:10px 0 20px;text-align:right"><div style="color:#9ce4d9;font-weight:bold;letter-spacing:2px">IPC · STRATEGY &amp; PERFORMANCE 2027</div><h1 style="color:white;margin:8px 0">نبض الوقاية | ٢٠٢٧</h1><p style="color:#d9f3f0;margin:0">من الأهداف إلى الأثر · مركز قيادة الخطة التشغيلية لمكافحة العدوى</p><div style="margin-top:16px;color:#f5d99e">مسودة مقترحة · للاستخدام الداخلي · لا تعد اعتماداً رسمياً</div></div>""",unsafe_allow_html=True)
@@ -168,8 +187,8 @@ def render_operational_plan(connect,user):
         st.caption(f"تغطية القياس للربع: {measured}/7؛ غياب البيانات لا يعني صفراً أو تحقيقاً.")
         rows=[]
         for k in KPIS:
-            x=cfg(k);a=quarter(k,q);t=qtargets(x,k[6])[q-1];ac=achieved(x.get("b"),t,a,k[6])
-            rows.append({"المؤشر":f"{k[0]} · {k[4]}","اتجاه":"↑" if k[6]=="up" else "↓","الأساس":fmt(x.get("b")),"المستهدف":fmt(t),"النتيجة":fmt(a),"التحقيق":fmt(ac),"الحالة":status(k,q)})
+            x=cfg(k);a=quarter(k,q);t=qtargets(x,direction(k))[q-1];ac=achieved(x.get("b"),t,a,direction(k))
+            rows.append({"المؤشر":f"{k[0]} · {k[4]}","اتجاه":"↑" if direction(k)=="up" else "↓" if direction(k)=="down" else "غير مؤكد","الأساس":fmt(x.get("b")),"المستهدف":fmt(t),"النتيجة":fmt(a),"التحقيق":fmt(ac),"الحالة":status(k,q)})
         st.dataframe(rows,use_container_width=True,hide_index=True)
         st.subheader("رادار الأولويات")
         for k in KPIS:
@@ -183,10 +202,10 @@ def render_operational_plan(connect,user):
         actionable=[]
         for k in KPIS:
             x=cfg(k);a=quarter(k,q);previous=quarter(k,q-1) if q>1 else None
-            t=qtargets(x,k[6])[q-1];n=x.get("n")
+            t=qtargets(x,direction(k))[q-1];n=x.get("n")
             bad=status(k,q).startswith("🔴")
-            worsening=previous is not None and a is not None and (a<previous if k[6]=="up" else a>previous)
-            national_gap=a is not None and n is not None and ("QFR" in k[2] or "SOF" in k[2]) and (a<n if k[6]=="up" else a>n)
+            worsening=previous is not None and a is not None and (a<previous if direction(k)=="up" else a>previous)
+            national_gap=a is not None and n is not None and ("QFR" in k[2] or "SOF" in k[2]) and (a<n if direction(k)=="up" else a>n)
             car=get(f"car:{k[0]}:{q}")
             reasons=[]
             if bad:reasons.append("فجوة المستهدف")
@@ -273,6 +292,46 @@ def render_operational_plan(connect,user):
         k=st.selectbox("المؤشر",KPIS,format_func=lambda k:f"{k[0]} | {k[4]}")
         x=get("kpi:"+str(k[0]))
         st.write(f"{k[1]} | {k[2]} | {k[3]} | {k[10]}")
+        guidance,reference,caution=KPI_GUIDANCE[k[0]]
+        st.info(guidance)
+        st.caption(reference)
+        st.warning(caution)
+        st.subheader("تجهيز خط أساس 2026 | مسودة مستقلة")
+        prepkey="prep26:"+str(k[0])
+        prep=get(prepkey)
+        with st.expander("تجميع البسط والمقام لعام 2026"):
+            st.caption("للمعدلات: كل سطر شهر,بسط,مقام (مثال افتراضي 1,4,2500). للأعداد: شهر,عدد. لا تستخدمها للنتائج اللحظية. أدخل بيانات مجمعة فقط.")
+            with st.form("ipc27_prep_"+str(k[0])):
+                pm=st.selectbox("نوع التجميع المؤقت",["ratio","count"],index=0 if prep.get("mode","ratio")=="ratio" else 1,disabled=not editor)
+                pf=st.number_input("معامل المعدل",min_value=1,value=int(prep.get("factor",100 if k[0]==52 else 1000)),disabled=not editor)
+                pt=st.text_area("بيانات الأشهر CSV بدون رأس",prep.get("text",""),height=150,disabled=not editor)
+                ps=st.text_input("مصدر البيانات ونطاقها",prep.get("source",""),disabled=not editor)
+                if st.form_submit_button("حفظ مسودة بيانات 2026",disabled=not editor):
+                    try:
+                        seen=set()
+                        for line in pt.splitlines():
+                            if not line.strip():continue
+                            parts=[v.strip() for v in line.split(",")]
+                            if len(parts)!=(3 if pm=="ratio" else 2):raise ValueError("تحقق من عدد الحقول")
+                            m=int(parts[0]);num=parse_num(parts[1]);den=parse_num(parts[2]) if pm=="ratio" else None
+                            if m not in range(1,13) or m in seen:raise ValueError("الشهر بين 1 و12 ولا يتكرر")
+                            if num is None or num%1 or (pm=="ratio" and (den is None or den%1 or (den==0 and num>0))):raise ValueError("تحقق من البسط والمقام")
+                            if k[0]==52 and (pm!="ratio" or pf!=100 or num>den):raise ValueError("نظافة اليدين: معامل 100 والبسط لا يتجاوز المقام")
+                            seen.add(m)
+                        if seen and not ps.strip():raise ValueError("مرجع البيانات مطلوب")
+                        save(prepkey,{"mode":pm,"factor":pf,"text":pt,"source":ps})
+                    except ValueError as e:st.error(str(e))
+            if prep.get("text"):
+                parsed=[[v.strip() for v in line.split(",")] for line in prep["text"].splitlines() if line.strip()]
+                total=sum(float(v[1]) for v in parsed)
+                den=sum(float(v[2]) for v in parsed) if prep["mode"]=="ratio" else None
+                provisional=(total/den*prep["factor"] if den else None) if prep["mode"]=="ratio" else total
+                c=st.columns(3)
+                c[0].metric("أشهر مدخلة",f"{len(parsed)}/12")
+                c[1].metric("مجموع البسط",fmt(total))
+                c[2].metric("النتيجة المؤقتة",fmt(provisional))
+                st.caption("مسودة فقط؛ لا تنقل إلى الأساس قبل انتهاء السنة والتحقق من كامل الفترة ونطاق البطاقة. لا نحسب متوسط الأشهر.")
+        st.subheader("بطاقة المستهدف الرسمي")
         with st.form("ipc27_kpi_"+str(k[0])):
             b=st.text_input("خط الأساس: نتيجة 2026 الكاملة أو Q1 عند غيابه",str(x.get("b") if x.get("b") is not None else ""),disabled=not editor)
             n=st.text_input("المستهدف الوطني المعتمد",str(x.get("n") if x.get("n") is not None else ""),disabled=not editor)
@@ -283,23 +342,62 @@ def render_operational_plan(connect,user):
             mode=st.selectbox("طريقة التجميع حسب البطاقة",modes,index=modes.index(x.get("mode",k[8])),format_func=lambda m:{"ratio":"بسط/مقام","count":"مجموع أعداد","direct":"نتيجة معتمدة مستقلة لكل فترة"}[m],disabled=not editor)
             factor=st.number_input("معامل المعدل (100 أو 1000 وفق البطاقة)",min_value=1,value=int(x.get("factor",k[9])),disabled=not editor)
             card=st.text_input("مرجع البطاقة والإصدار ونطاق المنشآت والفئة",x.get("card",""),disabled=not editor)
+            choices=["unknown","up","down"]
+            default_dir=x.get("direction",k[6] if k[0]!=62 else "unknown")
+            selected_dir=st.selectbox("اتجاه المؤشر حسب البطاقة",choices,index=choices.index(default_dir),format_func=lambda v:{"unknown":"غير مؤكد","up":"الأعلى أفضل","down":"الأقل أفضل"}[v],disabled=not editor)
+            baseline_source=st.text_input("مرجع خط الأساس أو سبب تعذره",x.get("baseline_source",""),disabled=not editor)
+            baseline_complete=st.checkbox("تحققت من اكتمال الفترة والتجميع والنطاق",x.get("baseline_complete",False),disabled=not editor)
+            national_source=st.text_input("وثيقة المستهدف الوطني ورقم البند/الإصدار",x.get("national_source",""),disabled=not editor)
+            reference_source=st.text_input("وثيقة القيمة المرجعية المعتمدة من الشركة",x.get("reference_source",""),disabled=not editor)
             verified=st.checkbox("تحققت من البطاقة والوحدة والاتجاه ونطاق القياس",x.get("verified",False),disabled=not editor)
             if st.form_submit_button("حفظ إعدادات المؤشر",disabled=not editor):
                 try:
                     B,N,R=map(parse_num,(b,n,r))
-                    if verified and (not card.strip() or not unit.strip() or "تحدد" in unit):raise ValueError("أكمل مرجع البطاقة والوحدة")
+                    if verified and (not card.strip() or not unit.strip() or "تحدد" in unit or selected_dir=="unknown"):raise ValueError("أكمل مرجع البطاقة والوحدة والاتجاه")
+                    if verified and N is not None and not national_source.strip():raise ValueError("وثّق المستهدف الوطني")
+                    if verified and R is not None and not reference_source.strip():raise ValueError("وثّق القيمة المرجعية")
+                    if verified and B is not None:
+                        if not baseline_source.strip() or not baseline_complete:raise ValueError("وثّق اكتمال خط الأساس ومصدره")
+                        today=datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=3))).date()
+                        if not fallback and today<datetime.date(2027,1,1):raise ValueError("عام 2026 لم ينته بعد؛ استخدم مسودة التجميع أو السيناريو الافتراضي")
+                    if verified and fallback and not baseline_source.strip():raise ValueError("وثّق سبب تعذر خط أساس 2026")
                     if k[0]==52 and any(v is not None and v>100 for v in (B,N,R)):raise ValueError("النسبة بين 0 و100")
                     if fallback and B is not None and datetime.date.today()<datetime.date(2027,4,1):raise ValueError("لا يمكن تثبيت أساس Q1 قبل اكتماله")
-                    if B is not None and R is not None and ((k[6]=="up" and R<B) or (k[6]=="down" and R>B)):raise ValueError("القيمة المرجعية أسوأ من الأساس؛ راجع البطاقة")
+                    if B is not None and R is not None and ((selected_dir=="up" and R<B) or (selected_dir=="down" and R>B)):raise ValueError("القيمة المرجعية أسوأ من الأساس؛ راجع البطاقة")
                     if get("approval").get("decision"):raise ValueError("ألغِ تسجيل الاعتماد أولاً قبل تغيير المستهدفات")
-                    if any(key.startswith(("month:"+str(k[0])+":","direct:"+str(k[0])+":")) for key in records) and (mode!=x.get("mode",k[8]) or factor!=x.get("factor",k[9]) or unit!=x.get("unit",k[7])):raise ValueError("توجد قياسات سابقة؛ تغيير وحدة أو طريقة القياس يحتاج مراجعة تقنية")
-                    save("kpi:"+str(k[0]),{"b":B,"n":N,"r":R,"fallback":fallback,"unit":unit,"mode":mode,"factor":factor,"card":card,"verified":verified})
+                    if any(key.startswith(("month:"+str(k[0])+":","direct:"+str(k[0])+":")) for key in records) and (mode!=x.get("mode",k[8]) or factor!=x.get("factor",k[9]) or unit!=x.get("unit",k[7]) or selected_dir!=x.get("direction",k[6])):raise ValueError("توجد قياسات سابقة؛ تغيير وحدة أو طريقة القياس يحتاج مراجعة تقنية")
+                    save("kpi:"+str(k[0]),{"b":B,"n":N,"r":R,"fallback":fallback,"unit":unit,"mode":mode,"factor":factor,"card":card,"verified":verified,"direction":selected_dir,"baseline_source":baseline_source,"baseline_complete":baseline_complete,"national_source":national_source,"reference_source":reference_source})
                 except ValueError as e:st.error(str(e))
-        y=cfg(k);calc,fin=target(y.get("b"),y.get("n"),y.get("r"),k[6])
+        y=cfg(k);calc,fin=target(y.get("b"),y.get("n"),y.get("r"),direction(k))
         c=st.columns(3)
         c[0].metric("محسوب 15%",fmt(calc));c[1].metric("المستهدف السنوي المحسوب",fmt(fin));c[2].metric("الوطني",fmt(y.get("n")))
-        st.dataframe([{"الربع":f"Q{i}","المستهدف المقترح":fmt(v)} for i,v in enumerate(qtargets(y,k[6]),1)],hide_index=True,use_container_width=True)
+        st.dataframe([{"الربع":f"Q{i}","المستهدف المقترح":fmt(v)} for i,v in enumerate(qtargets(y,direction(k)),1)],hide_index=True,use_container_width=True)
         st.caption("إذا غاب خط الأساس لا يؤجل الالتزام الوطني؛ يعرض نموذج الرفع العبارة «يحدد بعد الربع الأول 2027» فقط عند تسجيل الغياب صراحة. القيم المفقودة ليست صفراً.")
+        st.subheader("محاكي السيناريوهات | لا يغير المستهدف الرسمي")
+        st.caption("قيم افتراضية للتخطيط فقط وليست قيماً وطنية معتمدة.")
+        sd=st.radio("اتجاه المحاكاة",["up","down"],format_func=lambda d:"الأعلى أفضل" if d=="up" else "الأقل أفضل",horizontal=True,key="ipc27_simdir")
+        c1,c2,c3=st.columns(3)
+        sb=c1.number_input("أساس افتراضي",min_value=0.0,value=90.0 if sd=="up" else 2.0,step=0.1,key="ipc27_simb_"+sd)
+        sn=c2.number_input("وطني افتراضي",min_value=0.0,value=85.0 if sd=="up" else 1.8,step=0.1,key="ipc27_simn_"+sd)
+        sr=c3.number_input("مرجع افتراضي",min_value=0.0,value=100.0 if sd=="up" else 0.0,step=0.1,key="ipc27_simr_"+sd)
+        if (sd=="up" and sr<sb) or (sd=="down" and sr>sb):st.error("راجع اتجاه القيمة المرجعية")
+        else:
+            sc,sf=target(sb,sn,sr,sd)
+            c=st.columns(3);c[0].metric("المحسوب",fmt(sc));c[1].metric("النهائي المقترح",fmt(sf));c[2].metric("التحسن المطلوب",fmt(abs(sf-sb)))
+            st.dataframe([{"الربع":i,"مستهدف افتراضي":fmt(v)} for i,v in enumerate(qtargets({"b":sb,"n":sn,"r":sr},sd),1)],hide_index=True,use_container_width=True)
+        st.subheader("مصفوفة جاهزية مستهدفات 2027")
+        matrix=[]
+        for item in KPIS:
+            raw=get("kpi:"+str(item[0]));c=cfg(item)
+            missing=[]
+            if not c:missing.append("بطاقة/اتجاه")
+            if raw.get("b") is None and not raw.get("fallback"):missing.append("خط الأساس")
+            if not raw.get("baseline_source") or (raw.get("b") is not None and not raw.get("baseline_complete")):missing.append("توثيق الأساس")
+            if raw.get("n") is None or not raw.get("national_source"):missing.append("الوطني ومصدره")
+            if raw.get("r") is None or not raw.get("reference_source"):missing.append("المرجع ومصدره")
+            matrix.append({"رقم":item[0],"المؤشر":item[4],"الاتجاه":"↑" if direction(item)=="up" else "↓" if direction(item)=="down" else "غير مؤكد","خط الأساس":fmt(c.get("b")),"الوطني":fmt(c.get("n")),"المرجعي":fmt(c.get("r")),"النهائي":fmt(final(item)),"الجاهزية":"جاهز للمراجعة" if ready_for_approval(item) else "، ".join(missing) or "تحتاج مراجعة"})
+        st.dataframe(matrix,hide_index=True,use_container_width=True)
+        st.download_button("تنزيل مصفوفة الجاهزية CSV",csv_bytes(matrix),"IPC2027-target-readiness.csv","text/csv")
     elif page=="الرصد والأداء":
         k=st.selectbox("المؤشر",KPIS,format_func=lambda k:f"{k[0]} | {k[4]}",key="ipc27_measurek")
         x=cfg(k);mode=x.get("mode",k[8])
@@ -323,9 +421,9 @@ def render_operational_plan(connect,user):
                 except ValueError as e:st.error(str(e))
         data=[]
         for q in range(1,5):
-            a=quarter(k,q);t=qtargets(x,k[6])[q-1];n=x.get("n")
-            compliance="غير منطبق" if "QFR" not in k[2] and "SOF" not in k[2] else ("—" if None in (a,n) else ("ملتزم" if (a>=n if k[6]=="up" else a<=n) else "غير ملتزم"))
-            data.append({"الفترة":f"Q{q}","المستهدف":t,"النتيجة":a,"التحقيق %":achieved(x.get("b"),t,a,k[6]),"الالتزام الوطني":compliance})
+            a=quarter(k,q);t=qtargets(x,direction(k))[q-1];n=x.get("n")
+            compliance="غير منطبق" if "QFR" not in k[2] and "SOF" not in k[2] else ("—" if None in (a,n) else ("ملتزم" if (a>=n if direction(k)=="up" else a<=n) else "غير ملتزم"))
+            data.append({"الفترة":f"Q{q}","المستهدف":t,"النتيجة":a,"التحقيق %":achieved(x.get("b"),t,a,direction(k)),"الالتزام الوطني":compliance})
         st.dataframe(data,hide_index=True,use_container_width=True)
         if any(row["المستهدف"] is not None or row["النتيجة"] is not None for row in data):
             st.line_chart([{"الفترة":row["الفترة"],"المستهدف":row["المستهدف"],"النتيجة":row["النتيجة"]} for row in data],x="الفترة",y=["المستهدف","النتيجة"])
@@ -379,7 +477,7 @@ def render_operational_plan(connect,user):
         st.metric("مجموع التقديرات المدخلة (ر.س)",fmt(sum(x for x in costs if x is not None)) if any(x is not None for x in costs) else "غير محدد")
         st.caption(f"التكاليف غير المحددة: {sum(x is None for x in costs)}؛ الإجمالي ليس ميزانية معتمدة.")
         st.subheader("بوابة الجاهزية والاعتماد")
-        ready=all(cfg(k) and (final(k) is not None or (cfg(k).get("fallback") and cfg(k).get("b") is None)) for k in KPIS)
+        ready=all(ready_for_approval(k) for k in KPIS)
         st.write("المؤشرات: "+("مكتملة حسابياً أو مؤجلة صراحة" if ready else "تحتاج استكمال"))
         st.write(f"الموارد المحددة: {sum(bool(get('resource:'+p[0]).get('qty')) for p in PROJECTS)}/14")
         a=get("approval")
@@ -404,26 +502,26 @@ def render_operational_plan(connect,user):
         for k in KPIS:
             x=cfg(k)
             for q in range(1,5):
-                a=quarter(k,q);t=qtargets(x,k[6])[q-1];v=get(f"car:{k[0]}:{q}")
-                rows.append({"رقم":k[0],"الرمز":k[1],"المؤشر":k[3],"الفترة":f"Q{q}","الهدف":k[5],"الأساس":x.get("b"),"الوطني":x.get("n"),"المستهدف":t,"النتيجة":a,"التحقيق":achieved(x.get("b"),t,a,k[6]),"الحالة":status(k,q),"السبب":v.get("cause",""),"الإجراء":v.get("action",""),"المالك":v.get("owner",""),"الموعد":v.get("due","")})
+                a=quarter(k,q);t=qtargets(x,direction(k))[q-1];v=get(f"car:{k[0]}:{q}")
+                rows.append({"رقم":k[0],"الرمز":k[1],"المؤشر":k[3],"الفترة":f"Q{q}","الهدف":k[5],"الأساس":x.get("b"),"الوطني":x.get("n"),"المستهدف":t,"النتيجة":a,"التحقيق":achieved(x.get("b"),t,a,direction(k)),"الحالة":status(k,q),"السبب":v.get("cause",""),"الإجراء":v.get("action",""),"المالك":v.get("owner",""),"الموعد":v.get("due","")})
         st.download_button("تنزيل التقرير الربعي الداخلي CSV",csv_bytes(rows),"IPC2027-quarterly.csv","text/csv")
         monthly=[]
         for k in KPIS:
             for m in range(1,13):
                 x=cfg(k);v=get(f"month:{k[0]}:{m}") if x.get("mode",k[8])!="direct" else get(f"direct:{k[0]}:{m}")
-                monthly.append({"رقم":k[0],"المؤشر":k[3],"الشهر":m,"النتيجة":result(k,[m],str(m)),"المستهدف الربعي للمقارنة":qtargets(x,k[6])[(m-1)//3],"البسط":v.get("n"),"المقام":v.get("d"),"مرجع القياس":v.get("source","")})
+                monthly.append({"رقم":k[0],"المؤشر":k[3],"الشهر":m,"النتيجة":result(k,[m],str(m)),"المستهدف الربعي للمقارنة":qtargets(x,direction(k))[(m-1)//3],"البسط":v.get("n"),"المقام":v.get("d"),"مرجع القياس":v.get("source","")})
         st.download_button("تنزيل الرصد الشهري CSV",csv_bytes(monthly),"IPC2027-monthly.csv","text/csv")
         plan=[{"رمز المبادرة":p[0],"هدف":p[1],"المبادرة":p[2],"المالك":p[3],"النوع":p[4],"الربع":q,"المخرج":p[5][q-1],"الحالة":v.get("status","لم يبدأ"),"الدليل":v.get("evidence",""),"المقياس المقترح":p[6],"المستهدف الداخلي":p[7],"الموارد":p[8]} for p,q,v in milestones()]
         st.download_button("تنزيل محفظة المبادرات والمعالم CSV",csv_bytes(plan),"IPC2027-initiatives.csv","text/csv")
         a=get("approval")
-        if a.get("decision"):
+        if a.get("decision") and all(ready_for_approval(k) for k in KPIS):
             sub=[]
             for k in KPIS:
                 x=cfg(k);defer=x.get("fallback") and x.get("b") is None
                 sub.append({"رقم":k[0],"رمز":k[1],"الإطار":k[2],"المؤشر":k[3],"خط الأساس 2026":"يحدد بعد الربع الأول 2027" if defer else x.get("b"),"مستهدف 2027":"يحدد بعد الربع الأول 2027" if defer else final(k),"القرار":a["decision"]})
             st.download_button("تنزيل بيانات نموذج الرفع CSV بعد تسجيل الاعتماد",csv_bytes(sub),"IPC2027-submission-data.csv","text/csv")
             st.caption("ملف مساعد للنقل إلى نموذج الصحة القابضة الرسمي؛ ليس النموذج الرسمي أو إرسالاً آلياً.")
-        else:st.warning("تصدير بيانات الرفع معطل إلى حين تسجيل الاعتماد الخارجي")
+        else:st.warning("تصدير بيانات الرفع معطل إلى حين اكتمال توثيق القيم وتسجيل الاعتماد الخارجي")
         if editor:
             c=connect()
             try:
