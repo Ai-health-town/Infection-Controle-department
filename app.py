@@ -1122,7 +1122,7 @@ def build_executive_summary(reports_list, week_num, year):
         personal_rate = (f"{100 * r['compliance_checks_passed'] / r['compliance_checks_total']:.1f}% "
                          f"({r['compliance_checks_passed']} / {r['compliance_checks_total']})"
                          if has_verified_measurement(r) else 'لا توجد بيانات رصد موثقة')
-        sections_summary.append(f"### {r['full_name']} — {r['section']}\n"
+        sections_summary.append(f"### {r['full_name']} — {display_section_name(r['section'])}\n"
                                 f"الجولات: {r['audits_count']} | الالتزام المرصود: {personal_rate}\n\n{details}")
     return f"""### 🏥 التقرير التنفيذي الموحد لقسم مكافحة العدوى — الفترة {reporting_period_text(week_num, year)}
 **تجمع القصيم الصحي | شركة الصحة القابضة**
@@ -1179,6 +1179,13 @@ def logout():
 # ---------------------------------------------------------
 # دالة عرض واجهة الموظف (نموذج التقرير الأسبوعي بدون مؤشر نسبة الالتزام)
 # ---------------------------------------------------------
+def display_section_name(section):
+    # Display terminology only; preserve existing account assignments and report history.
+    aliases = {
+        'وحدة التعقيم المركزي وصحة البيئة (CSSD & Env. Health)': 'التعقيم المركزي وإعادة معالجة الأجهزة الطبية (CSSD)',
+    }
+    return aliases.get(section, section)
+
 def render_report_status(report=None):
     draft = report is None or report['report_status'] == 'draft'
     allowed, until, reason = report_edit_state(report) if report else (True, None, '')
@@ -1397,7 +1404,7 @@ def render_admin_portal():
                         <img src="{escape(photo, quote=True)}" class="member-photo" alt="الصورة الشخصية"/>
                         <div>
                             <h4 style="margin: 0; font-size: 18px; font-weight: 800; color: #0f172a;">{escape(emp['full_name'])}</h4>
-                            <p style="margin: 3px 0; font-size: 13px; color: #0f766e; font-weight: 700;">{escape(emp['section'])}</p>
+                            <p style="margin: 3px 0; font-size: 13px; color: #0f766e; font-weight: 700;">{escape(display_section_name(emp['section']))}</p>
                             <span style="font-size: 12px; color: #64748b;">{sub_info}</span>
                         </div>
                     </div>
@@ -1431,7 +1438,7 @@ def render_admin_portal():
             st.info(f"لا توجد تقارير مرفوعة للفترة {reporting_period_text(sel_week, sel_year)} حتى الآن.")
         else:
             for r in filtered_reports:
-                with st.expander(f"📄 {r['full_name']} — {r['section']} (تاريخ الرفع: {r['date_submitted']})", expanded=True):
+                with st.expander(f"📄 {r['full_name']} — {display_section_name(r['section'])} (تاريخ الرفع: {r['date_submitted']})", expanded=True):
                     c_info1, c_info2 = st.columns([1, 2])
                     with c_info1:
                         st.info(f"🔍 **عدد الجولات الميدانية المنفذة:** `{r['audits_count']}` جولات")
