@@ -85,6 +85,8 @@ def qtargets(cfg,d):
     b,n,r=(cfg.get(k) for k in ("b","n","r"))
     _,t=target(b,n,r,d)
     if t is None:return [None]*4
+    # Annual counts require approved period-specific targets, not annual thresholds repeated per quarter.
+    if cfg.get("mode")=="count":return [None]*4
     clamp=max if d=="up" else min
     if cfg.get("fallback"):
         return [None]+[clamp(b+(t-b)*i/3,n) for i in range(1,4)]
@@ -137,6 +139,12 @@ def render_operational_plan(connect,user):
         x=get("kpi:"+str(k[0]))
         if not x.get("verified"):return {}
         if k[0]==62 and x.get("direction") not in ("up","down"):return {}
+        # Preserve saved records, but withhold numbers lacking documented provenance.
+        x=dict(x)
+        if not x.get("baseline_source") or not x.get("baseline_complete"):
+            x["b"]=None
+        if not x.get("national_source"):x["n"]=None
+        if not x.get("reference_source"):x["r"]=None
         return x
     def direction(k):
         return cfg(k).get("direction",k[6] if k[0]!=62 else "unknown")
@@ -144,6 +152,7 @@ def render_operational_plan(connect,user):
         x=cfg(k)
         if not x or not x.get("national_source") or not x.get("reference_source"):return False
         if x.get("n") is None or x.get("r") is None:return False
+        if x.get("mode")=="count":return False # requires period-specific plan before official submission
         if x.get("fallback") and x.get("b") is None:return bool(x.get("baseline_source"))
         return final(k) is not None and bool(x.get("baseline_source")) and bool(x.get("baseline_complete"))
     def result(k,months,period):
@@ -205,7 +214,7 @@ def render_operational_plan(connect,user):
             t=qtargets(x,direction(k))[q-1];n=x.get("n")
             bad=status(k,q).startswith("🔴")
             worsening=previous is not None and a is not None and (a<previous if direction(k)=="up" else a>previous)
-            national_gap=a is not None and n is not None and ("QFR" in k[2] or "SOF" in k[2]) and (a<n if direction(k)=="up" else a>n)
+            national_gap=x.get("mode")!="count" and a is not None and n is not None and ("QFR" in k[2] or "SOF" in k[2]) and (a<n if direction(k)=="up" else a>n)
             car=get(f"car:{k[0]}:{q}")
             reasons=[]
             if bad:reasons.append("فجوة المستهدف")
@@ -362,6 +371,8 @@ def render_operational_plan(connect,user):
                         if not fallback and today<datetime.date(2027,1,1):raise ValueError("عام 2026 لم ينته بعد؛ استخدم مسودة التجميع أو السيناريو الافتراضي")
                     if verified and fallback and not baseline_source.strip():raise ValueError("وثّق سبب تعذر خط أساس 2026")
                     if k[0]==52 and any(v is not None and v>100 for v in (B,N,R)):raise ValueError("النسبة بين 0 و100")
+                    if verified and k[0]==52 and (selected_dir!="up" or mode=="count" or (mode=="ratio" and factor!=100)):raise ValueError("نظافة اليدين: الأعلى أفضل، نسبة مئوية بمعامل 100 عند التجميع")
+                    if verified and k[0] in (58,59,60) and (selected_dir!="down" or mode=="count" or (mode=="ratio" and factor!=1000)):raise ValueError("معدل العدوى: الأقل أفضل، معامل 1000 عند التجميع بحسب دليل الترصد")
                     if fallback and B is not None and datetime.date.today()<datetime.date(2027,4,1):raise ValueError("لا يمكن تثبيت أساس Q1 قبل اكتماله")
                     if B is not None and R is not None and ((selected_dir=="up" and R<B) or (selected_dir=="down" and R>B)):raise ValueError("القيمة المرجعية أسوأ من الأساس؛ راجع البطاقة")
                     if get("approval").get("decision"):raise ValueError("ألغِ تسجيل الاعتماد أولاً قبل تغيير المستهدفات")
@@ -372,6 +383,7 @@ def render_operational_plan(connect,user):
         c=st.columns(3)
         c[0].metric("محسوب 15%",fmt(calc));c[1].metric("المستهدف السنوي المحسوب",fmt(fin));c[2].metric("الوطني",fmt(y.get("n")))
         st.dataframe([{"الربع":f"Q{i}","المستهدف المقترح":fmt(v)} for i,v in enumerate(qtargets(y,direction(k)),1)],hide_index=True,use_container_width=True)
+        if y.get("mode")=="count":st.warning("للمؤشر العددي السنوي يلزم تحديد مستهدفات الفترات ووحدة الالتزام من البطاقة قبل الاعتماد؛ لا تُقارن أعداد الأرباع بالحد السنوي.")
         st.caption("إذا غاب خط الأساس لا يؤجل الالتزام الوطني؛ يعرض نموذج الرفع العبارة «يحدد بعد الربع الأول 2027» فقط عند تسجيل الغياب صراحة. القيم المفقودة ليست صفراً.")
         st.subheader("محاكي السيناريوهات | لا يغير المستهدف الرسمي")
         st.caption("قيم افتراضية للتخطيط فقط وليست قيماً وطنية معتمدة.")
@@ -391,6 +403,7 @@ def render_operational_plan(connect,user):
             raw=get("kpi:"+str(item[0]));c=cfg(item)
             missing=[]
             if not c:missing.append("بطاقة/اتجاه")
+            if raw.get("mode")=="count":missing.append("مستهدفات فترات معتمدة للعدد")
             if raw.get("b") is None and not raw.get("fallback"):missing.append("خط الأساس")
             if not raw.get("baseline_source") or (raw.get("b") is not None and not raw.get("baseline_complete")):missing.append("توثيق الأساس")
             if raw.get("n") is None or not raw.get("national_source"):missing.append("الوطني ومصدره")
@@ -422,12 +435,18 @@ def render_operational_plan(connect,user):
         data=[]
         for q in range(1,5):
             a=quarter(k,q);t=qtargets(x,direction(k))[q-1];n=x.get("n")
-            compliance="غير منطبق" if "QFR" not in k[2] and "SOF" not in k[2] else ("—" if None in (a,n) else ("ملتزم" if (a>=n if direction(k)=="up" else a<=n) else "غير ملتزم"))
+            compliance="يلزم حد الفترة" if x.get("mode")=="count" else "غير منطبق" if "QFR" not in k[2] and "SOF" not in k[2] else ("—" if None in (a,n) else ("ملتزم" if (a>=n if direction(k)=="up" else a<=n) else "غير ملتزم"))
             data.append({"الفترة":f"Q{q}","المستهدف":t,"النتيجة":a,"التحقيق %":achieved(x.get("b"),t,a,direction(k)),"الالتزام الوطني":compliance})
         st.dataframe(data,hide_index=True,use_container_width=True)
         if any(row["المستهدف"] is not None or row["النتيجة"] is not None for row in data):
             st.line_chart([{"الفترة":row["الفترة"],"المستهدف":row["المستهدف"],"النتيجة":row["النتيجة"]} for row in data],x="الفترة",y=["المستهدف","النتيجة"])
-        st.metric("نتيجة السنة الكاملة",fmt(annual(k)))
+        annual_actual=annual(k);annual_target=final(k)
+        c=st.columns(3)
+        c[0].metric("نتيجة السنة الكاملة",fmt(annual_actual))
+        c[1].metric("المستهدف السنوي",fmt(annual_target))
+        c[2].metric("تحقيق السنة %",fmt(achieved(x.get("b"),annual_target,annual_actual,direction(k))))
+        if ("QFR" in k[2] or "SOF" in k[2]) and annual_actual is not None and x.get("n") is not None:
+            st.write("الالتزام الوطني السنوي: "+("ملتزم" if (annual_actual>=x["n"] if direction(k)=="up" else annual_actual<=x["n"]) else "غير ملتزم"))
         st.caption("المعدلات تجمع البسط والمقام، لا متوسط النتائج الشهرية. لا تعرض نتيجة الربع أو السنة دون اكتمال الأشهر؛ النتيجة المباشرة تحتاج إدخال كل فترة على حدة. قاعدة تساوي الأساس والمستهدف (100 عند بلوغه وإلا 0) مقترحة للمراجعة.")
     elif page=="المخاطر والتصحيح":
         st.subheader("سجل المخاطر | احتمال × أثر")
