@@ -1,7 +1,9 @@
 # -*- coding: utf-8 -*-
 """IPC 2027 proposed operational plan. No patient identifiers or official targets are seeded."""
 import streamlit as st
-import json, csv, io, math, datetime, calendar
+import json, csv, io, math, datetime, calendar, zipfile
+
+IPC_RELEASE = "2026.11.30-r3"
 from html import escape
 
 KPIS = [
@@ -182,6 +184,7 @@ def render_operational_plan(connect,user):
     st.markdown("""<div style="background:linear-gradient(115deg,#082b3d,#116b70);border-radius:22px;padding:28px;color:#fff;margin:10px 0 20px;text-align:right"><div style="color:#9ce4d9;font-weight:bold;letter-spacing:2px">IPC · STRATEGY &amp; PERFORMANCE 2027</div><h1 style="color:white;margin:8px 0">نبض الوقاية | ٢٠٢٧</h1><p style="color:#d9f3f0;margin:0">من الأهداف إلى الأثر · مركز قيادة الخطة التشغيلية لمكافحة العدوى</p><div style="margin-top:16px;color:#f5d99e">مسودة مقترحة · للاستخدام الداخلي · لا تعد اعتماداً رسمياً</div></div>""",unsafe_allow_html=True)
     if st.session_state.pop("ipc27_notice",None):st.success("تم حفظ التحديث")
     if not editor:st.caption("صلاحية استعراض؛ التعديل لرئيس القسم أو المدير")
+    st.caption("إصدار الخطة: "+IPC_RELEASE)
     st.caption("البيانات مجمعة فقط. لا تدخل أسماء مرضى أو أرقام ملفات أو معلومات تعريفية. لا تُغني هذه اللوحة عن قنوات الإبلاغ الرسمية.")
     page=st.radio("مساحة العمل",["القيادة","الأهداف والمبادرات","المستهدفات","الرصد والأداء","المخاطر والتصحيح","الموارد والاعتماد","التقارير والمراجع"],horizontal=True,key="ipc27_page")
     if page=="القيادة":
@@ -516,36 +519,71 @@ def render_operational_plan(connect,user):
                 except ValueError as e:st.error(str(e))
         st.caption("تسجيل بيانات قرار موجود خارج النظام؛ ليس توقيعاً إلكترونياً أو اعتماداً صادراً من المنصة.")
     else:
-        st.subheader("التقارير التنفيذية والتصدير")
+        st.subheader("مركز التقارير والتصدير")
+        st.caption("يمكن تنزيل المسودات والتقارير الداخلية مباشرة؛ الاعتماد مطلوب فقط لتصدير نسخة الرفع المعتمدة.")
         rows=[]
         for k in KPIS:
             x=cfg(k)
             for q in range(1,5):
                 a=quarter(k,q);t=qtargets(x,direction(k))[q-1];v=get(f"car:{k[0]}:{q}")
                 rows.append({"رقم":k[0],"الرمز":k[1],"المؤشر":k[3],"الفترة":f"Q{q}","الهدف":k[5],"الأساس":x.get("b"),"الوطني":x.get("n"),"المستهدف":t,"النتيجة":a,"التحقيق":achieved(x.get("b"),t,a,direction(k)),"الحالة":status(k,q),"السبب":v.get("cause",""),"الإجراء":v.get("action",""),"المالك":v.get("owner",""),"الموعد":v.get("due","")})
-        st.download_button("تنزيل التقرير الربعي الداخلي CSV",csv_bytes(rows),"IPC2027-quarterly.csv","text/csv")
+
         monthly=[]
         for k in KPIS:
             for m in range(1,13):
                 x=cfg(k);v=get(f"month:{k[0]}:{m}") if x.get("mode",k[8])!="direct" else get(f"direct:{k[0]}:{m}")
                 monthly.append({"رقم":k[0],"المؤشر":k[3],"الشهر":m,"النتيجة":result(k,[m],str(m)),"المستهدف الربعي للمقارنة":qtargets(x,direction(k))[(m-1)//3],"البسط":v.get("n"),"المقام":v.get("d"),"مرجع القياس":v.get("source","")})
-        st.download_button("تنزيل الرصد الشهري CSV",csv_bytes(monthly),"IPC2027-monthly.csv","text/csv")
+
         plan=[{"رمز المبادرة":p[0],"هدف":p[1],"المبادرة":p[2],"المالك":p[3],"النوع":p[4],"الربع":q,"المخرج":p[5][q-1],"الحالة":v.get("status","لم يبدأ"),"الدليل":v.get("evidence",""),"المقياس المقترح":p[6],"المستهدف الداخلي":p[7],"الموارد":p[8]} for p,q,v in milestones()]
-        st.download_button("تنزيل محفظة المبادرات والمعالم CSV",csv_bytes(plan),"IPC2027-initiatives.csv","text/csv")
+
         a=get("approval")
-        if a.get("decision") and all(ready_for_approval(k) for k in KPIS):
+        ready_count=sum(ready_for_approval(k) for k in KPIS)
+        approved=bool(a.get("decision")) and ready_count==len(KPIS)
+        draft=[]
+        for k in KPIS:
+            x=cfg(k)
+            defer=x.get("fallback") and x.get("b") is None
+            qs=qtargets(x,direction(k))
+            draft.append({"رقم":k[0],"الرمز":k[1],"الإطار":k[2],"المؤشر":k[3],"خط الأساس 2026":"يحدد بعد الربع الأول 2027" if defer else x.get("b"),"الوطني":x.get("n"),"القيمة المرجعية":x.get("r"),"مستهدف 2027":final(k),"Q1":qs[0],"Q2":qs[1],"Q3":qs[2],"Q4":qs[3],"حالة التوثيق":"جاهز للمراجعة" if ready_for_approval(k) else "يحتاج استكمال","حالة الوثيقة":"مسودة داخلية غير معتمدة","مصدر الأساس":x.get("baseline_source",""),"مصدر الوطني":x.get("national_source",""),"مصدر المرجع":x.get("reference_source","")})
+        cols=st.columns(3)
+        cols[0].metric("مؤشرات موثقة",f"{ready_count}/{len(KPIS)}")
+        cols[1].metric("معالم تنفيذية",len(plan))
+        cols[2].metric("نسخة الرفع","معتمدة" if approved else "قيد الإعداد")
+        st.markdown("#### 1. تنزيل المسودات والتقارير الداخلية")
+        st.info("متاحة الآن لجميع المستخدمين المصرح لهم. الخانات الفارغة تعني أن البيانات غير متاحة أو غير موثقة، وليست أصفاراً.")
+        left,right=st.columns(2)
+        left.download_button("تنزيل مسودة مستهدفات 2027 CSV",csv_bytes(draft),"IPC2027-targets-DRAFT.csv","text/csv",use_container_width=True)
+        right.download_button("تنزيل التقرير الربعي CSV",csv_bytes(rows),"IPC2027-quarterly.csv","text/csv",use_container_width=True)
+        left.download_button("تنزيل الرصد الشهري CSV",csv_bytes(monthly),"IPC2027-monthly.csv","text/csv",use_container_width=True)
+        right.download_button("تنزيل المبادرات والمعالم CSV",csv_bytes(plan),"IPC2027-initiatives.csv","text/csv",use_container_width=True)
+        package=io.BytesIO()
+        with zipfile.ZipFile(package,"w",compression=zipfile.ZIP_DEFLATED) as z:
+            for name,data in [("targets-DRAFT.csv",draft),("quarterly.csv",rows),("monthly.csv",monthly),("initiatives.csv",plan)]:
+                z.writestr(name,csv_bytes(data))
+        st.download_button("تنزيل حزمة التقارير الداخلية كاملة ZIP",package.getvalue(),"IPC2027-internal-reports.zip","application/zip",use_container_width=True)
+        st.markdown("#### 2. معاينة التقارير")
+        choice=st.selectbox("اختر التقرير",["مسودة المستهدفات","التقرير الربعي","الرصد الشهري","المبادرات والمعالم"],key="ipc27_report_preview")
+        preview={"مسودة المستهدفات":draft,"التقرير الربعي":rows,"الرصد الشهري":monthly,"المبادرات والمعالم":plan}[choice]
+        st.dataframe(preview,hide_index=True,use_container_width=True)
+        st.markdown("#### 3. نسخة الرفع بعد الاعتماد")
+        if approved:
             sub=[]
             for k in KPIS:
                 x=cfg(k);defer=x.get("fallback") and x.get("b") is None
                 sub.append({"رقم":k[0],"رمز":k[1],"الإطار":k[2],"المؤشر":k[3],"خط الأساس 2026":"يحدد بعد الربع الأول 2027" if defer else x.get("b"),"مستهدف 2027":"يحدد بعد الربع الأول 2027" if defer else final(k),"القرار":a["decision"]})
-            st.download_button("تنزيل بيانات نموذج الرفع CSV بعد تسجيل الاعتماد",csv_bytes(sub),"IPC2027-submission-data.csv","text/csv")
-            st.caption("ملف مساعد للنقل إلى نموذج الصحة القابضة الرسمي؛ ليس النموذج الرسمي أو إرسالاً آلياً.")
-        else:st.warning("تصدير بيانات الرفع معطل إلى حين اكتمال توثيق القيم وتسجيل الاعتماد الخارجي")
+            st.download_button("تنزيل بيانات الرفع المعتمدة CSV",csv_bytes(sub),"IPC2027-submission-data.csv","text/csv",use_container_width=True)
+            st.caption("ملف مساعد للنقل إلى النموذج الرسمي؛ ليس إرسالاً آلياً.")
+        else:
+            st.caption("النسخة الرسمية غير جاهزة بعد. يمكنك العمل على المسودة وتنزيلها أعلاه دون انتظار الاعتماد.")
+            if ready_count<len(KPIS):
+                st.write("المؤشرات التي تحتاج استكمال التوثيق: "+ "، ".join(str(k[0])+" · "+k[4] for k in KPIS if not ready_for_approval(k)))
+            if not a.get("decision"):st.write("قرار الاعتماد الخارجي: لم يسجل بعد.")
+            st.caption("لا يلزم تسجيل قرار غير صادر. استكمل البيانات في المستهدفات وسجل القرار الفعلي في الموارد والاعتماد.")
         if editor:
             c=connect()
             try:
                 logs=[dict(r) for r in c.execute("SELECT k,actor,stamp,revision FROM ipc27_audit ORDER BY id DESC LIMIT 100")]
             finally:c.close()
             with st.expander("سجل آخر 100 تعديل"):st.dataframe(logs,use_container_width=True)
-        st.subheader("المراجع والمنهجية")
-        st.markdown("**منهجية الخطة التشغيلية للتجمعات الصحية 2027، نوفمبر 2026:** ص4–5، 8–11، 14 من الملف؛ خط أساس سنة كاملة، فجوة 15%، مسار ربعي، فصل التحقيق والالتزام.\n\n**نموذج تطوير الخطة التشغيلية 2027:** الشرائح 4–5، 12–13، 27–32.\n\n**نموذج مؤشرات الأداء ومستهدفات 2027:** الشرائح 2–3، 8–9، 19.\n\n**وقاية، HAI Surveillance Manual v3.0، سبتمبر 2026:** ص36 CLABSI، 54 CAUTI، 63 VAE، 157–210 الحزم، 221–225 المعدلات والتحقق.\n\n**IPC KSA:** أدلة ICA، Hand Hygiene، CAUTIoN، CLABSI، NVRS، إدارة التفشيات، BICSL، CSSD وصحة العاملين. [المكتبة العامة](https://ipcksa.com/).\n\nالمبادرات والملاك والمقاييس الداخلية ومواعيد المعالم مقترحات تصميمية وليست متطلبات وطنية أو اعتماداً. البطاقات الرسمية والقيم المرجعية والنتائج الفعلية غير متاحة في نماذج الخطة، لذا لم تُختلق.")
+        with st.expander("المراجع والمنهجية",expanded=False):
+            st.markdown("**منهجية الخطة التشغيلية للتجمعات الصحية 2027، نوفمبر 2026:** ص4–5، 8–11، 14 من الملف؛ خط أساس سنة كاملة، فجوة 15%، مسار ربعي، فصل التحقيق والالتزام.\n\n**نموذج تطوير الخطة التشغيلية 2027:** الشرائح 4–5، 12–13، 27–32.\n\n**نموذج مؤشرات الأداء ومستهدفات 2027:** الشرائح 2–3، 8–9، 19.\n\n**وقاية، HAI Surveillance Manual v3.0، سبتمبر 2026:** ص36 CLABSI، 54 CAUTI، 63 VAE، 157–210 الحزم، 221–225 المعدلات والتحقق.\n\n**IPC KSA:** أدلة ICA، Hand Hygiene، CAUTIoN، CLABSI، NVRS، إدارة التفشيات، BICSL، CSSD وصحة العاملين. [المكتبة العامة](https://ipcksa.com/).\n\nالمبادرات والملاك والمقاييس الداخلية ومواعيد المعالم مقترحات تصميمية وليست متطلبات وطنية أو اعتماداً. البطاقات الرسمية والقيم المرجعية والنتائج الفعلية غير متاحة في نماذج الخطة، لذا لم تُختلق.")
