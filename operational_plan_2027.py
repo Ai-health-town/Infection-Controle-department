@@ -3,7 +3,7 @@
 import streamlit as st
 import json, csv, io, math, datetime, calendar, zipfile
 
-IPC_RELEASE = "2026.12.01-r14"
+IPC_RELEASE = "2026.12.01-r15"
 PLAN_SOURCE = "IPC_Operational Plan 2027.pptx"
 PLAN_VERSION = "IPC-2027-source-2026-11-30"
 from html import escape
@@ -607,7 +607,9 @@ def render_operational_plan(connect,user):
         else:
             sc,sf=target(sb,sn,sr,sd)
             c=st.columns(3);c[0].metric("المحسوب",fmt(sc));c[1].metric("النهائي المقترح",fmt(sf));c[2].metric("التحسن المطلوب",fmt(abs(sf-sb)))
-            st.dataframe([{"الربع":i,"مستهدف افتراضي":fmt(v)} for i,v in enumerate(qtargets({"b":sb,"n":sn,"r":sr},sd),1)],hide_index=True,use_container_width=True)
+            sim_q=qtargets({"b":sb,"n":sn,"r":sr},sd)
+            ipc_trend([{"period":"2026","series":"الأساس الافتراضي","value":sb}]+[{"period":f"Q{i}","series":label,"value":v} for i,t in enumerate(sim_q,1) for label,v in (("المستهدف الافتراضي",t),("الوطني الافتراضي",sn))],"مسار المحاكاة فقط","قيمة افتراضية")
+            st.dataframe([{"الربع":i,"مستهدف افتراضي":fmt(v)} for i,v in enumerate(sim_q,1)],hide_index=True,use_container_width=True)
         st.subheader("مصفوفة جاهزية مستهدفات 2027")
         matrix=[]
         for item in KPIS:
@@ -619,6 +621,7 @@ def render_operational_plan(connect,user):
             if c.get("r") is None or not c.get("reference_source"):missing.append("القيمة المرجعية")
             if not c.get("reconciliation"):missing.append("مراجعة المحسوب والمستهدف")
             matrix.append({"رقم":item[0],"المؤشر":item[4],"خط الأساس في الملف":c["b"],"الوطني في الملف":c["n"],"السنوي في الجدول":c["plan_t"],"الهدف النصي":c["plan_goal"],"الجاهزية":"جاهز للمراجعة" if ready_for_approval(item) else "، ".join(missing) or "تحتاج مراجعة"})
+        ipc_matrix([{"label":str(item[0])+" · "+item[4],"period":"البطاقة","state":"مستوفى" if cfg(item).get("measurement_verified") else "يحتاج استكمال"} for item in KPIS]+[{"label":str(item[0])+" · "+item[4],"period":"إقفال الأساس","state":"مستوفى" if cfg(item).get("baseline_complete") and cfg(item).get("baseline_source") and saudi_today()>=datetime.date(2027,1,1) else "يحتاج استكمال"} for item in KPIS]+[{"label":str(item[0])+" · "+item[4],"period":"جاهزية الرفع","state":"مستوفى" if ready_for_approval(item) else "يحتاج استكمال"} for item in KPIS],"جاهزية توثيق المؤشرات",["البطاقة","إقفال الأساس","جاهزية الرفع"])
         st.dataframe(matrix,hide_index=True,use_container_width=True)
         st.download_button("تنزيل مصفوفة الجاهزية CSV",csv_bytes(matrix),"IPC2027-target-readiness.csv","text/csv")
         st.subheader("المعيار المقارن | التجمعات المماثلة")
@@ -653,6 +656,7 @@ def render_operational_plan(connect,user):
         x=cfg(k);mode=x.get("mode",k[8])
         if not x.get("measurement_verified"):
             st.info("مستهدفات الخطة متاحة الآن؛ إدخال النتائج يتطلب توثيق بطاقة المؤشر في المؤشرات والمستهدفات.")
+            ipc_trend(trend_rows(k),"المسار المستهدف من الملف؛ القياس ينتظر توثيق البطاقة",x.get("unit","قيمة المؤشر"))
             st.dataframe([{"الربع":f"Q{i}","المستهدف":t} for i,t in enumerate(qtargets(x,direction(k)),1)],hide_index=True,use_container_width=True)
             return
         direct=mode=="direct"
@@ -880,6 +884,12 @@ def render_operational_plan(connect,user):
         row=next((r for r in dev if r["_key"]==key),None)
         if row:st.write(row["سبب التنبيه"]+" | الالتزام: "+row["الالتزام الوطني"])
         st.caption("يمكن إعداد خطة استباقية قبل الاستحقاق، لكن لا يعد المؤشر متعثراً دون قياس. إغلاق الإجراء لا يمحو إخفاق الفترة الأصلية.")
+        l,r=st.columns(2)
+        with l:
+            ipc_bars([{"label":label,"value":value} for label,value in (("المستهدف الأصلي",t),("النتيجة الأصلية",a),("مستهدف التحقق",v.get("follow_target")),("نتيجة التحقق",v.get("follow_value")))],"مقارنة الأداء قبل التدخل وبعده",x.get("unit","قيمة المؤشر"),["المستهدف الأصلي","النتيجة الأصلية","مستهدف التحقق","نتيجة التحقق"])
+        with r:
+            ipc_bars([{"label":label,"value":v.get(field)} for label,field in (("التقديرية","estimate"),("المعتمدة","budget"),("الفعلية","spent"))],"تكلفة الإجراء المحدد","ر.س",["التقديرية","المعتمدة","الفعلية"])
+        st.caption("تعرض الرسومات قيم السجل المحفوظ فقط. اختلاف فترة القياس أو مقامه يستلزم التحقق قبل استنتاج أثر التدخل.")
         def numeric_text(name):return str(v[name]) if v.get(name) is not None else ""
         with st.form("ipc27_"+key):
             cause=st.text_area("تحليل السبب الجذري والفجوة",v.get("cause",""),disabled=not editor)
