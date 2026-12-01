@@ -3,7 +3,7 @@
 import streamlit as st
 import json, csv, io, math, datetime, calendar, zipfile
 
-IPC_RELEASE = "2026.12.01-r15"
+IPC_RELEASE = "2026.12.01-r16"
 PLAN_SOURCE = "IPC_Operational Plan 2027.pptx"
 PLAN_VERSION = "IPC-2027-source-2026-11-30"
 from html import escape
@@ -185,7 +185,69 @@ def ipc_donut(rows,title):
     vals=[r for r in rows if r.get("value",0)>0]
     if not vals:st.caption("لا توجد حالات مسجلة.");return
     ipc_chart(vals,{"height":210,"mark":{"type":"arc","innerRadius":62,"outerRadius":95,"stroke":"white","strokeWidth":2},"encoding":{"theta":{"field":"value","type":"quantitative"},"color":{"field":"label","type":"nominal","title":None,"scale":{"domain":[r["label"] for r in vals],"range":[STATE_COLORS.get(r["label"],CHART_COLORS[i%len(CHART_COLORS)]) for i,r in enumerate(vals)]}},"tooltip":[{"field":"label","title":"الحالة"},{"field":"value","type":"quantitative","title":"العدد"}]}})
-def render_operational_plan(connect,user):
+IPC_PAGES=["القيادة","الأهداف والمبادرات","المستهدفات","الرصد والأداء","البرنامج الوقائي","المخاطر والتصحيح","الانحرافات والتكلفة","الموارد والاعتماد","التقارير والمراجع"]
+IPC_NAV_LABELS=dict(zip(IPC_PAGES,["01  القيادة التنفيذية","02  الأهداف والمبادرات","03  المؤشرات والمستهدفات","04  الترصد والأداء","05  البرنامج الوقائي والتدريب","06  سجل المخاطر","07  الانحرافات والتكلفة","08  الموارد والاعتماد","09  التقارير التنفيذية"]))
+IPC_STYLE="""<style>
+.stApp {background:#f5f7fa !important;background-image:none !important}
+[data-testid="stMainBlockContainer"], .block-container {max-width:1340px;padding-top:1.6rem;padding-bottom:2.5rem}
+[data-testid="stMain"] h1,[data-testid="stMain"] h2,[data-testid="stMain"] h3,[data-testid="stMain"] h4,[data-testid="stMain"] h5 {color:#18374a;letter-spacing:0;line-height:1.5}
+[data-testid="stMain"] h2 {font-size:1.48rem;font-weight:800}
+[data-testid="stMain"] h3 {font-size:1.18rem;font-weight:800}
+[data-testid="stMain"] h5 {font-size:.98rem;font-weight:700}
+[data-testid="stMetric"] {background:#fff;border:1px solid #e1e7ed;border-radius:14px;padding:14px 16px;min-height:104px;box-shadow:0 2px 8px #18374a06}
+[data-testid="stMetricValue"] {color:#18374a;font-variant-numeric:tabular-nums;font-size:1.7rem}
+[data-testid="stMetricLabel"] {color:#506476}
+[data-testid="stForm"], [data-testid="stExpander"] {background:#fff;border:1px solid #e1e7ed;border-radius:13px}
+[data-testid="stDataFrame"] {border:1px solid #e1e7ed;border-radius:12px;overflow:hidden}
+[data-testid="stVegaLiteChart"] {background:white;border:1px solid #e1e7ed;border-radius:14px;padding:10px 8px;overflow:hidden;direction:ltr;text-align:left}
+[data-testid="stVegaLiteChart"] canvas,[data-testid="stVegaLiteChart"] svg {max-width:100%}
+[data-testid="stMain"] [data-testid="stTabs"] [role="tablist"] {gap:6px;border-bottom:1px solid #e1e7ed}
+[data-testid="stMain"] [role="tab"] {font-weight:700;padding:10px 14px}
+[data-testid="stMain"] [role="tab"][aria-selected="true"] {color:#137c80!important}
+[data-testid="stMain"] input,[data-testid="stMain"] textarea {border-radius:8px}
+[data-testid="stMain"] [data-testid="stFormSubmitButton"] button,[data-testid="stMain"] [data-testid="stDownloadButton"] button {border-radius:9px;min-height:40px}
+[data-testid="stMain"] [data-testid="stCaptionContainer"] {line-height:1.7}
+.ipc-header {background:#092f40;border-radius:18px;padding:23px 26px;color:#fff;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:4px 0 15px}
+.ipc-header h1 {font-size:1.85rem!important;color:white!important;margin:5px 0!important;line-height:1.4}
+.ipc-header .ipc-kicker {color:#9ce4d9;font-size:11px;font-weight:700;letter-spacing:1.5px;direction:ltr;text-align:right}
+.ipc-header .ipc-sub {color:#d0ebe7;font-size:13px}
+.ipc-header .ipc-year {font-size:36px;line-height:1;font-weight:800;color:#9ce4d9;direction:ltr;font-variant-numeric:tabular-nums}
+.ipc-grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:8px 0 18px}
+.ipc-card {background:#fff;border:1px solid #dfe7ee;border-radius:14px;padding:16px;min-width:0;box-shadow:0 2px 8px #18374a06}
+.ipc-card .label {font-weight:700;color:#435a6a;font-size:13px;line-height:1.5}
+.ipc-card .value {font-size:28px;color:#18374a;font-weight:800;line-height:1.3;margin:8px 0;direction:ltr;text-align:right;font-variant-numeric:tabular-nums}
+.ipc-card .note {font-size:11px;color:#637586;line-height:1.5}
+.ipc-card .track {background:#e8eef2;height:6px;border-radius:8px;margin-top:10px;overflow:hidden}
+.ipc-card .track span {display:block;height:100%;background:#137c80;border-radius:8px}
+.ipc-kpi-grid {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:10px 0 18px}
+.ipc-kpi {background:white;border:1px solid #dfe7ee;border-radius:14px;padding:15px;min-width:0}
+.ipc-kpi .code {font-size:10px;color:#667d8d;direction:ltr;text-align:right}
+.ipc-kpi .name {font-size:14px;font-weight:800;color:#18374a;margin:3px 0 10px}
+.ipc-kpi .numbers {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;border-top:1px solid #eef1f5;padding-top:9px}
+.ipc-kpi .number {font-weight:800;font-size:21px;color:#18374a;direction:ltr;text-align:right}
+.ipc-kpi .meta {font-size:11px;color:#637586}
+.ipc-kpi .state {font-size:11px;font-weight:700;margin-top:10px;display:flex;align-items:center;gap:5px}
+.ipc-kpi .state i {display:inline-block;width:8px;height:8px;border-radius:50%;background:currentColor}
+.ipc-legend {display:flex;gap:12px;flex-wrap:wrap;margin:6px 0 14px;color:#536b78;font-size:12px}
+.ipc-legend span {display:flex;align-items:center;gap:5px}
+.ipc-legend i {width:9px;height:9px;border-radius:3px;display:inline-block}
+@media(max-width:1000px){.ipc-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ipc-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.ipc-grid,.ipc-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ipc-card,.ipc-kpi{padding:11px}.ipc-card .value{font-size:23px}.ipc-kpi .number{font-size:18px}.ipc-header{padding:18px}.ipc-header h1{font-size:1.35rem!important}.ipc-header .ipc-year{font-size:28px}}
+</style>"""
+def ipc_cards(items):
+    html='<div class="ipc-grid">'
+    for label,value,note,progress in items:
+        html+='<div class="ipc-card"><div class="label">'+escape(str(label))+'</div><div class="value">'+escape(str(value))+'</div><div class="note">'+escape(str(note))+'</div>'
+        if progress is not None:html+='<div class="track"><span style="width:'+str(max(0,min(100,progress)))+'%"></span></div>'
+        html+='</div>'
+    st.markdown(html+'</div>',unsafe_allow_html=True)
+def ipc_kpi_cards(items):
+    html='<div class="ipc-kpi-grid">'
+    for code,name,framework,target,actual,state,unit in items:
+        color={"محقق":"#16866a","غير محقق":"#b84646","بانتظار القياس":"#728696","لا نتيجة":"#728696"}.get(state,"#728696")
+        html+='<div class="ipc-kpi"><div class="code">'+escape(str(code))+' · '+escape(framework)+'</div><div class="name">'+escape(name)+'</div><div class="numbers"><div><div class="meta">المستهدف</div><div class="number">'+escape(target)+'</div></div><div><div class="meta">النتيجة</div><div class="number">'+escape(actual)+'</div></div></div><div class="meta">'+escape(unit)+'</div><div class="state" style="color:'+color+'"><i></i>'+escape(state)+'</div></div>'
+    st.markdown(html+'</div>',unsafe_allow_html=True)
+def render_operational_plan(connect,user,page=None):
     if not st.session_state.get("authenticated"):
         st.error("تسجيل الدخول مطلوب");return
     editor=user.get("role") in ("admin","head_employee")
@@ -335,46 +397,52 @@ def render_operational_plan(connect,user):
         ]
     def milestones():
         return [(p,q,get(f"milestone:{p[0]}:{q}")) for p in PROJECTS for q in range(1,5)]
-    st.markdown("""<style>[data-testid="stMetric"]{background:#fff;border:1px solid #dce6eb;border-radius:14px;padding:14px 16px;min-height:100px}[data-testid="stMetricValue"]{color:#0e5260;font-variant-numeric:tabular-nums}[data-testid="stMetricLabel"]{color:#40566a}[data-testid="stForm"]{background:rgba(255,255,255,.75);border:1px solid #dce6eb;border-radius:14px}[data-testid="stDataFrame"]{border-radius:12px;overflow:hidden}</style><div style="background:linear-gradient(115deg,#082b3d,#116b70);border-radius:22px;padding:28px;color:#fff;margin:10px 0 20px;text-align:right"><div style="color:#9ce4d9;font-weight:bold;letter-spacing:2px">IPC · STRATEGY &amp; PERFORMANCE 2027</div><h1 style="color:white;margin:8px 0">نبض الوقاية | ٢٠٢٧</h1><p style="color:#d9f3f0;margin:0">الخطة التشغيلية ومؤشرات الأداء لقسم مكافحة العدوى</p><div style="margin-top:16px;color:#f5d99e">مسودة مقترحة · للاستخدام الداخلي · لا تعد اعتماداً رسمياً</div></div>""",unsafe_allow_html=True)
+    st.markdown(IPC_STYLE,unsafe_allow_html=True)
     if st.session_state.pop("ipc27_notice",None):st.success("تم حفظ التحديث")
-    if not editor:st.caption("صلاحية استعراض؛ التعديل لرئيس القسم أو المدير")
-    st.caption("إصدار المنصة: "+IPC_RELEASE+" | المرجع الرئيسي: "+PLAN_SOURCE)
-    st.caption("البيانات مجمعة فقط. لا تدخل أسماء مرضى أو أرقام ملفات أو معلومات تعريفية. لا تُغني هذه اللوحة عن قنوات الإبلاغ الرسمية.")
-    pages=["القيادة","الأهداف والمبادرات","المستهدفات","الرصد والأداء","البرنامج الوقائي","المخاطر والتصحيح","الانحرافات والتكلفة","الموارد والاعتماد","التقارير والمراجع"]
-    names={"القيادة":"01 · القيادة التنفيذية","الأهداف والمبادرات":"02 · الأهداف والتنفيذ","المستهدفات":"03 · المؤشرات والمستهدفات","الرصد والأداء":"04 · الترصد والأداء","البرنامج الوقائي":"05 · البرنامج الوقائي والتدريب","المخاطر والتصحيح":"06 · سجل المخاطر","الانحرافات والتكلفة":"07 · الانحرافات والتكلفة","الموارد والاعتماد":"08 · الجاهزية والاعتماد","التقارير والمراجع":"09 · مركز التقارير"}
-    with st.sidebar:
-        st.markdown("#### مسار الخطة التشغيلية")
-        page=st.radio("أقسام الخطة التشغيلية",pages,format_func=lambda p:names[p],key="ipc27_page",label_visibility="collapsed")
-    st.markdown("### "+names[page])
-    st.caption("حالة الخطة: "+("تم تسجيل قرار اعتماد خارجي مطابق للمرجع الحالي" if approval_current() else "مرجع القسم معتمد للتخطيط؛ الاعتماد الخارجي غير مكتمل"))
+    if page not in IPC_PAGES:
+        with st.sidebar:
+            st.markdown("#### أقسام الخطة التشغيلية")
+            page=st.radio("أقسام الخطة التشغيلية",IPC_PAGES,format_func=lambda p:IPC_NAV_LABELS[p],key="ipc27_page",label_visibility="collapsed")
+    st.markdown('<div class="ipc-header"><div><div class="ipc-kicker">QASSIM HEALTH CLUSTER · IPC</div><h1>الخطة التشغيلية لمكافحة العدوى</h1><div class="ipc-sub">'+escape(IPC_NAV_LABELS[page][4:])+' · تجمع القصيم الصحي</div></div><div class="ipc-year">2027</div></div>',unsafe_allow_html=True)
+    st.caption("المرجع: "+PLAN_SOURCE+" | "+("تم تسجيل اعتماد خارجي مطابق" if approval_current() else "معتمدة للتخطيط الداخلي؛ الاعتماد الخارجي غير مكتمل")+(" | صلاحية استعراض" if not editor else ""))
+    with st.expander("معلومات الاستخدام والإصدار"):
+        st.caption("الإصدار: "+IPC_RELEASE+" · البيانات مجمعة فقط؛ لا تدخل معلومات تعريفية للمرضى. لا تغني اللوحة عن قنوات الإبلاغ الرسمية.")
     if page=="القيادة":
         q=st.selectbox("الربع المعروض",[1,2,3,4],key="ipc27_dashq")
         ms=milestones();done=sum(v.get("status")=="مكتمل" for _,_,v in ms)
         ready=sum(final(k) is not None for k in KPIS)
         measured=sum(quarter(k,q) is not None for k in KPIS)
         gaps=sum(status(k,q).startswith("🔴") for k in KPIS)
-        cols=st.columns(4)
         documented=sum(ready_for_approval(k) for k in KPIS)
-        for c,l,v in zip(cols,["جاهزية التوثيق والرفع","مستهدفات من الملف","معالم مكتملة","تغطية القياس"],[f"{documented}/7",f"{ready}/7",f"{done}/56",f"{measured}/7"]):c.metric(l,v)
+        ipc_cards([("المؤشرات",f"{ready}/7","المستهدفات من الملف الرئيسي",100*ready/7),("النتائج المسجلة",f"{measured}/7",f"الربع {q} · تغطية القياس",100*measured/7),("إنجاز المبادرات",f"{done}/56","معالم مكتملة من الخطة المقترحة",100*done/56),("جاهزية الرفع",f"{documented}/7","مؤشرات مكتملة التوثيق",100*documented/7)])
         st.caption("7 أهداف استراتيجية · 7 أهداف تشغيلية · 7 مؤشرات من الملف الرئيسي · 14 مبادرة مساندة مقترحة و56 معلماً")
-        st.subheader("لوحة التحليل البصري")
-        ipc_flow([("الأهداف","SO / OO"),("المستهدفات","7 مؤشرات"),("التنفيذ","14 مبادرة مقترحة"),("القياس","نتائج موثقة"),("التصحيح","الانحراف والتكلفة"),("التحقق","الأثر والتقرير")])
+        st.subheader("المؤشرات | الربع "+str(q))
+        cards=[]
+        for k in KPIS:
+            x=cfg(k);t=qtargets(x,direction(k))[q-1];a=quarter(k,q)
+            state="بانتظار القياس" if a is None else "محقق" if status(k,q).startswith("🟢") else "غير محقق"
+            unit=x.get("unit","قيمة المؤشر");suffix="%" if k[0]==52 else ""
+            cards.append((k[0],k[4],k[2],fmt(t)+suffix,fmt(a)+suffix if a is not None else "—",state,unit))
+        ipc_kpi_cards(cards)
+        st.subheader("مسار الأداء")
         chart_k=st.selectbox("عرض مسار المؤشر",KPIS,format_func=lambda k:f"{k[0]} · {k[4]}",key="ipc27_dash_chart_k")
         ipc_trend(trend_rows(chart_k),"المسار الربعي من الملف الرئيسي مقابل النتائج",cfg(chart_k).get("unit","قيمة المؤشر"))
-        st.caption("الأساس نقطة مستقلة من ملف 2027. لا تظهر نتائج فعلية قبل إدخالها؛ الوطني والحد النصي مراجع للمقارنة وليسا نتيجة أداء.")
+        st.caption("المستهدف من الملف؛ النتائج تظهر بعد تسجيلها. لا يُعرض الغياب كصفر.")
         l,r=st.columns(2)
         with l:
             ipc_donut([{"label":"محقق","value":sum(status(k,q).startswith("🟢") for k in KPIS)},{"label":"غير محقق","value":gaps},{"label":"لا نتيجة","value":7-measured}],"حالة المؤشرات في الربع")
         with r:
             ipc_donut([{"label":state,"value":sum(v.get("status","لم يبدأ")==state for _,_,v in ms)} for state in ("مكتمل","جارٍ","متعثر","لم يبدأ")],"حالة المعالم التنفيذية")
-        ipc_bars([{"label":k[4],"value":achieved(cfg(k).get("b"),qtargets(cfg(k),direction(k))[q-1],quarter(k,q),direction(k))} for k in KPIS],"نسبة تحقيق المستهدف لكل مؤشر","%")
-        st.subheader("المستهدفات السنوية والربعية | الملف الرئيسي")
-        st.dataframe([{"المؤشر":k[4],"الأساس 2026":PLAN_VALUES[k[0]][0],"الوطني":PLAN_VALUES[k[0]][1],"مستهدف 2027":PLAN_VALUES[k[0]][2],"Q1":PLAN_VALUES[k[0]][3][0],"Q2":PLAN_VALUES[k[0]][3][1],"Q3":PLAN_VALUES[k[0]][3][2],"Q4":PLAN_VALUES[k[0]][3][3],"النتيجة السنوية":annual(k)} for k in KPIS],hide_index=True,use_container_width=True)
-        st.caption("المستهدفات كما وردت في جدول الملف؛ بيانات الأداء الفعلية لا تُستبدل بالأساس، والفروق مع الأهداف النصية موثقة في صفحة المؤشرات.")
-        st.caption("خطوط الأساس من ملف القسم؛ لا تُعد نتائج 2026 النهائية محققة قبل الإقفال والتوثيق. المستهدف الوطني هنا كما ورد في ملف القسم.")
-        with st.expander("تقييم بلوغ الأهداف السنوية والحدود النصية"):
-            st.dataframe(annual_goal_rows(),hide_index=True,use_container_width=True)
-            st.caption("التقييم مستقل للجدول ونص الهدف؛ في المؤشر 63 قد يتحقق الجدول دون تحقق النص.")
+        with st.expander("تفاصيل نسبة التحقيق"):
+            ipc_bars([{"label":k[4],"value":achieved(cfg(k).get("b"),qtargets(cfg(k),direction(k))[q-1],quarter(k,q),direction(k))} for k in KPIS],"نسبة تحقيق المستهدف لكل مؤشر","%")
+        with st.expander("الجدول السنوي والربعي من الملف الرئيسي"):
+            st.subheader("المستهدفات السنوية والربعية | الملف الرئيسي")
+            st.dataframe([{"المؤشر":k[4],"الأساس 2026":PLAN_VALUES[k[0]][0],"الوطني":PLAN_VALUES[k[0]][1],"مستهدف 2027":PLAN_VALUES[k[0]][2],"Q1":PLAN_VALUES[k[0]][3][0],"Q2":PLAN_VALUES[k[0]][3][1],"Q3":PLAN_VALUES[k[0]][3][2],"Q4":PLAN_VALUES[k[0]][3][3],"النتيجة السنوية":annual(k)} for k in KPIS],hide_index=True,use_container_width=True)
+            st.caption("المستهدفات كما وردت في جدول الملف؛ بيانات الأداء الفعلية لا تُستبدل بالأساس، والفروق مع الأهداف النصية موثقة في صفحة المؤشرات.")
+            st.caption("خطوط الأساس من ملف القسم؛ لا تُعد نتائج 2026 النهائية محققة قبل الإقفال والتوثيق. المستهدف الوطني هنا كما ورد في ملف القسم.")
+            with st.expander("تقييم بلوغ الأهداف السنوية والحدود النصية"):
+                st.dataframe(annual_goal_rows(),hide_index=True,use_container_width=True)
+                st.caption("التقييم مستقل للجدول ونص الهدف؛ في المؤشر 63 قد يتحقق الجدول دون تحقق النص.")
         ratios=[achieved(cfg(k).get("b"),qtargets(cfg(k),direction(k))[q-1],quarter(k,q),direction(k)) for k in KPIS]
         available=[v for v in ratios if v is not None]
         regulatory=[k for k in KPIS if "QFR" in k[2] or "SOF" in k[2]]
@@ -391,80 +459,86 @@ def render_operational_plan(connect,user):
         for k in KPIS:
             x=cfg(k);a=quarter(k,q);t=qtargets(x,direction(k))[q-1];ac=achieved(x.get("b"),t,a,direction(k))
             rows.append({"المؤشر":f"{k[0]} · {k[4]}","اتجاه":"↑" if direction(k)=="up" else "↓" if direction(k)=="down" else "غير مؤكد","الأساس":fmt(x.get("b")),"المستهدف":fmt(t),"النتيجة":fmt(a),"التحقيق":fmt(ac),"الحالة":status(k,q)})
-        st.dataframe(rows,use_container_width=True,hide_index=True)
-        st.subheader("المؤشرات التي تحتاج تدخلاً")
-        st.caption("انتقل إلى صفحة الانحرافات والتكلفة لتوثيق الأسباب والإجراءات والموارد والتحقق من الأثر.")
-        for k in KPIS:
-            if status(k,q).startswith("🔴"):st.warning(f"{k[4]}: فجوة مستهدف — راجع خطة التصحيح ومسبب الانحراف")
-        overdue=[(p,q) for p,q,v in ms if v.get("status")!="مكتمل" and datetime.date(2027,q*3,calendar.monthrange(2027,q*3)[1])<datetime.date.today()]
-        st.write(f"المعالم المتأخرة: {len(overdue)} | مؤشرات بلا نتيجة ربعية: {7-measured}")
-        st.caption("عدد الفجوات يقتصر على المؤشرات ذات نتيجة ومستهدف قابلين للمقارنة.")
+        with st.expander("تفاصيل تقييم المؤشرات"):
+            st.dataframe(rows,use_container_width=True,hide_index=True)
+            st.subheader("المؤشرات التي تحتاج تدخلاً")
+            st.caption("انتقل إلى صفحة الانحرافات والتكلفة لتوثيق الأسباب والإجراءات والموارد والتحقق من الأثر.")
+            for k in KPIS:
+                if status(k,q).startswith("🔴"):st.warning(f"{k[4]}: فجوة مستهدف — راجع خطة التصحيح ومسبب الانحراف")
+            overdue=[(p,q) for p,q,v in ms if v.get("status")!="مكتمل" and datetime.date(2027,q*3,calendar.monthrange(2027,q*3)[1])<datetime.date.today()]
+            st.write(f"المعالم المتأخرة: {len(overdue)} | مؤشرات بلا نتيجة ربعية: {7-measured}")
+            st.caption("عدد الفجوات يقتصر على المؤشرات ذات نتيجة ومستهدف قابلين للمقارنة.")
         # Operational command center: make work due and actual coverage visible separately.
-        st.subheader("أولويات التدخل والإجراءات التصحيحية")
-        today=datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=3))).date()
-        actionable=[]
-        for k in KPIS:
-            x=cfg(k);a=quarter(k,q);previous=quarter(k,q-1) if q>1 else None
-            t=qtargets(x,direction(k))[q-1];n=x.get("n")
-            bad=status(k,q).startswith("🔴")
-            worsening=previous is not None and a is not None and (a<previous if direction(k)=="up" else a>previous)
-            national_gap=comparable_period(k) and a is not None and n is not None and ("QFR" in k[2] or "SOF" in k[2]) and (a<n if direction(k)=="up" else a>n)
-            car=get(f"car:{k[0]}:{q}")
-            reasons=[]
-            if bad:reasons.append("فجوة المستهدف")
-            if worsening:reasons.append("تراجع عن الربع السابق")
-            if national_gap:reasons.append("فجوة الالتزام الوطني")
-            if reasons:
-                actionable.append({"المؤشر":k[4],"الملاحظة":"؛ ".join(reasons),"المالك المقترح":next(g[3] for g in GOALS if g[0]==k[5]),"الإجراء التصحيحي":car.get("status") or "غير مسجل","موعد التصحيح":car.get("due","—")})
-        risk_rows=[]
-        for rid,project,title,prob,impact,mitigation,owner in RISKS:
-            v=get("risk:"+rid);score=v.get("prob",prob)*v.get("impact",impact)
-            if not v.get("closed") and score>=15:
-                risk_rows.append({"الخطر":title,"الدرجة":score,"المبادرة":project,"المالك":owner,"المعالجة":mitigation})
-        overdue_cars=[]
-        for k in KPIS:
-            for i in range(1,5):
-                v=get(f"car:{k[0]}:{i}")
-                if v.get("due") and v.get("status")!="مغلق":
-                    try:
-                        if datetime.date.fromisoformat(v["due"])<today:overdue_cars.append({"المؤشر":k[4],"الربع":i,"الإجراء":v.get("action",""),"المالك":v.get("owner",""),"الموعد":v["due"]})
-                    except ValueError:pass
-        c=st.columns(3)
-        c[0].metric("تنبيهات أداء الربع",len(actionable))
-        c[1].metric("مخاطر مرتفعة مفتوحة",len(risk_rows))
-        c[2].metric("تصحيحات متأخرة",len(overdue_cars))
-        st.caption("وفق نموذج تطوير الخطة: مرتفع 15 فأكثر، متوسط 8–14، منخفض 7 فأقل. لا يعتبر غياب القياس أداءً سليماً.")
-        if actionable:st.dataframe(actionable,use_container_width=True,hide_index=True)
-        if risk_rows:
-            with st.expander("المخاطر المرتفعة المفتوحة"):
-                st.dataframe(sorted(risk_rows,key=lambda v:v["الدرجة"],reverse=True),use_container_width=True,hide_index=True)
-        if overdue_cars:
-            with st.expander("الإجراءات التصحيحية المتأخرة"):
-                st.dataframe(overdue_cars,use_container_width=True,hide_index=True)
-        st.subheader("خريطة الإنجاز الربعية")
-        progress=[]
-        for p in PROJECTS:
-            row={"المبادرة":p[0]+" · "+p[2],"المالك":p[3]}
-            for i in range(1,5):
-                v=get(f"milestone:{p[0]}:{i}")
-                state=v.get("status","لم يبدأ")
-                due=datetime.date(2027,i*3,calendar.monthrange(2027,i*3)[1])
-                row[f"Q{i}"]="✅ مكتمل" if state=="مكتمل" else ("🔴 متأخر" if due<today else ("🟠 متعثر" if state=="متعثر" else ("🔵 جارٍ" if state=="جارٍ" else "⚪ لم يبدأ")))
-            progress.append(row)
-        ipc_matrix([{"label":p["المبادرة"],"period":f"Q{i}","state":p[f"Q{i}"].split(" ",1)[-1]} for p in progress for i in range(1,5)],"خريطة حرارية لإنجاز المبادرات",["Q1","Q2","Q3","Q4"],[p["المبادرة"] for p in progress])
-        st.dataframe(progress,use_container_width=True,hide_index=True)
-        st.subheader("اكتمال الرصد الشهري | 84 خانة قياس")
-        coverage=[]
-        for k in KPIS:
-            row={"المؤشر":k[4]}
-            for m in range(1,13):
-                a=result(k,[m],str(m))
-                due=datetime.date(2027,m,calendar.monthrange(2027,m)[1])
-                row[str(m)]=fmt(a) if a is not None else ("— لم ترد نتيجة" if due<today else "غير مستحق بعد")
-            coverage.append(row)
-        st.caption("الاستحقاق هنا نهاية الشهر لأغراض المتابعة الداخلية، وليس موعد الإبلاغ التنظيمي. قد تختلف دورية المؤشر حسب بطاقته.")
-        ipc_matrix([{"label":k[4],"period":str(m),"state":"متوفر" if result(k,[m],str(m)) is not None else "لم ترد نتيجة" if saudi_today()>datetime.date(2027,m,calendar.monthrange(2027,m)[1]) else "غير مستحق"} for k in KPIS for m in range(1,13)],"خريطة تغطية الرصد الشهري",[str(m) for m in range(1,13)],[k[4] for k in KPIS])
-        st.dataframe(coverage,use_container_width=True,hide_index=True)
+        with st.expander("التنبيهات وأولويات التدخل"):
+            st.subheader("أولويات التدخل والإجراءات التصحيحية")
+            today=datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=3))).date()
+            actionable=[]
+            for k in KPIS:
+                x=cfg(k);a=quarter(k,q);previous=quarter(k,q-1) if q>1 else None
+                t=qtargets(x,direction(k))[q-1];n=x.get("n")
+                bad=status(k,q).startswith("🔴")
+                worsening=previous is not None and a is not None and (a<previous if direction(k)=="up" else a>previous)
+                national_gap=comparable_period(k) and a is not None and n is not None and ("QFR" in k[2] or "SOF" in k[2]) and (a<n if direction(k)=="up" else a>n)
+                car=get(f"car:{k[0]}:{q}")
+                reasons=[]
+                if bad:reasons.append("فجوة المستهدف")
+                if worsening:reasons.append("تراجع عن الربع السابق")
+                if national_gap:reasons.append("فجوة الالتزام الوطني")
+                if reasons:
+                    actionable.append({"المؤشر":k[4],"الملاحظة":"؛ ".join(reasons),"المالك المقترح":next(g[3] for g in GOALS if g[0]==k[5]),"الإجراء التصحيحي":car.get("status") or "غير مسجل","موعد التصحيح":car.get("due","—")})
+            risk_rows=[]
+            for rid,project,title,prob,impact,mitigation,owner in RISKS:
+                v=get("risk:"+rid);score=v.get("prob",prob)*v.get("impact",impact)
+                if not v.get("closed") and score>=15:
+                    risk_rows.append({"الخطر":title,"الدرجة":score,"المبادرة":project,"المالك":owner,"المعالجة":mitigation})
+            overdue_cars=[]
+            for k in KPIS:
+                for i in range(1,5):
+                    v=get(f"car:{k[0]}:{i}")
+                    if v.get("due") and v.get("status")!="مغلق":
+                        try:
+                            if datetime.date.fromisoformat(v["due"])<today:overdue_cars.append({"المؤشر":k[4],"الربع":i,"الإجراء":v.get("action",""),"المالك":v.get("owner",""),"الموعد":v["due"]})
+                        except ValueError:pass
+            c=st.columns(3)
+            c[0].metric("تنبيهات أداء الربع",len(actionable))
+            c[1].metric("مخاطر مرتفعة مفتوحة",len(risk_rows))
+            c[2].metric("تصحيحات متأخرة",len(overdue_cars))
+            st.caption("وفق نموذج تطوير الخطة: مرتفع 15 فأكثر، متوسط 8–14، منخفض 7 فأقل. لا يعتبر غياب القياس أداءً سليماً.")
+            if actionable:st.dataframe(actionable,use_container_width=True,hide_index=True)
+            if risk_rows:
+                with st.expander("المخاطر المرتفعة المفتوحة"):
+                    st.dataframe(sorted(risk_rows,key=lambda v:v["الدرجة"],reverse=True),use_container_width=True,hide_index=True)
+            if overdue_cars:
+                with st.expander("الإجراءات التصحيحية المتأخرة"):
+                    st.dataframe(overdue_cars,use_container_width=True,hide_index=True)
+        with st.expander("متابعة المبادرات والمعالم التنفيذية"):
+            st.subheader("خريطة الإنجاز الربعية")
+            progress=[]
+            for p in PROJECTS:
+                row={"المبادرة":p[0]+" · "+p[2],"المالك":p[3]}
+                for i in range(1,5):
+                    v=get(f"milestone:{p[0]}:{i}")
+                    state=v.get("status","لم يبدأ")
+                    due=datetime.date(2027,i*3,calendar.monthrange(2027,i*3)[1])
+                    row[f"Q{i}"]="✅ مكتمل" if state=="مكتمل" else ("🔴 متأخر" if due<today else ("🟠 متعثر" if state=="متعثر" else ("🔵 جارٍ" if state=="جارٍ" else "⚪ لم يبدأ")))
+                progress.append(row)
+            ipc_matrix([{"label":p["المبادرة"],"period":f"Q{i}","state":p[f"Q{i}"].split(" ",1)[-1]} for p in progress for i in range(1,5)],"خريطة حرارية لإنجاز المبادرات",["Q1","Q2","Q3","Q4"],[p["المبادرة"] for p in progress])
+            st.dataframe(progress,use_container_width=True,hide_index=True)
+        with st.expander("تغطية الرصد الشهري"):
+            st.subheader("اكتمال الرصد الشهري | 84 خانة قياس")
+            coverage=[]
+            for k in KPIS:
+                row={"المؤشر":k[4]}
+                for m in range(1,13):
+                    a=result(k,[m],str(m))
+                    due=datetime.date(2027,m,calendar.monthrange(2027,m)[1])
+                    row[str(m)]=fmt(a) if a is not None else ("— لم ترد نتيجة" if due<today else "غير مستحق بعد")
+                coverage.append(row)
+            st.caption("الاستحقاق هنا نهاية الشهر لأغراض المتابعة الداخلية، وليس موعد الإبلاغ التنظيمي. قد تختلف دورية المؤشر حسب بطاقته.")
+            ipc_matrix([{"label":k[4],"period":str(m),"state":"متوفر" if result(k,[m],str(m)) is not None else "لم ترد نتيجة" if saudi_today()>datetime.date(2027,m,calendar.monthrange(2027,m)[1]) else "غير مستحق"} for k in KPIS for m in range(1,13)],"خريطة تغطية الرصد الشهري",[str(m) for m in range(1,13)],[k[4] for k in KPIS])
+            st.dataframe(coverage,use_container_width=True,hide_index=True)
+        with st.expander("دورة إدارة الخطة"):
+            ipc_flow([("الأهداف","SO / OO"),("المستهدفات","7 مؤشرات"),("التنفيذ","المبادرات"),("القياس","النتائج"),("التصحيح","الانحراف والتكلفة"),("التحقق","الأثر والتقرير")])
     elif page=="الأهداف والمبادرات":
         st.subheader("خريطة الأهداف الاستراتيجية والتشغيلية")
         st.caption("المرجع الرئيسي: "+PLAN_SOURCE+" — الشريحتان 1–2. المرجعيات والأهداف من الملف مباشرة؛ المبادرات التالية مقترحات تنفيذية مساندة.")
