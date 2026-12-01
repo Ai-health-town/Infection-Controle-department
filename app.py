@@ -1616,10 +1616,8 @@ with st.sidebar:
     role_title = "👑 رئيس قسم مكافحة العدوى" if is_head_or_admin else "🛡️ أخصائي مكافحة عدوى"
     
     if workspace == "نبض الوقاية | الخطة التشغيلية 2027":
-        with st.expander("الحساب والإعدادات",expanded=False):
-            st.write(current_user["full_name"])
-            st.caption("رئيس القسم / مدير" if is_head_or_admin else "أخصائي مكافحة عدوى")
-            render_profile_photo_settings(current_user)
+        st.caption(current_user["full_name"]+" · "+("رئيس القسم / مدير" if is_head_or_admin else "أخصائي مكافحة عدوى"))
+        render_profile_photo_settings(current_user)
     else:
         st.markdown(f"""
         <div class="sidebar-profile">
