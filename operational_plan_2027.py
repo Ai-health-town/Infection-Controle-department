@@ -3,7 +3,7 @@
 import streamlit as st
 import json, csv, io, math, datetime, calendar, zipfile
 
-IPC_RELEASE = "2026.12.01-r21"
+IPC_RELEASE = "2026.12.01-r22"
 PLAN_SOURCE = "IPC_Operational Plan 2027.pptx"
 PLAN_VERSION = "IPC-2027-source-2026-11-30"
 from html import escape
@@ -155,29 +155,66 @@ def ipc_bars(rows, title, unit="العدد", order=None):
     else:enc["color"]={"value":CHART_COLORS[0]}
     ipc_chart(vals,{"mark":{"type":"bar","cornerRadiusEnd":4},"height":max(140,min(440,36*len(set(r["label"] for r in vals)))),"encoding":enc})
 def ipc_trend(rows,title,unit="قيمة المؤشر",periods=None):
-    st.markdown("##### "+title)
-    if not any(r.get("value") is not None for r in rows):st.caption("لا توجد نتائج موثقة للرسم.");return
+    if title:st.markdown("##### "+title)
     periods=periods or ["2026","Q1","Q2","Q3","Q4"]
-    # Nulls remain null: split series into contiguous segments to avoid implying missing observations.
-    vals=[];groups={}
+    groups={}
     for r in rows:groups.setdefault(r["series"],{})[r["period"]]=r.get("value")
-    for series,data in groups.items():
-        segment=0
+    vals=[v for data in groups.values() for p,v in data.items() if p in periods and v is not None]
+    if not vals:st.markdown('<div class="ipc-viz-empty">لا توجد نتائج مسجلة</div>',unsafe_allow_html=True);return
+    palette={"المستهدف":"#137c80","النتيجة":"#3976a3","الوطني":"#d69b38","حد الهدف النصي":"#8c70b3"}
+    colors={name:palette.get(name,CHART_COLORS[i%len(CHART_COLORS)]) for i,name in enumerate(groups)}
+    lo=min(vals);hi=max(vals);span=hi-lo or max(abs(hi)*.15,.1)
+    ymin=max(0,lo-span*.16);ymax=hi+span*.20
+    if ymax<=ymin:ymax=ymin+1
+    W=760;H=260;L=64;R=35;T=24;B=42
+    def xx(i):return L+(W-L-R)*i/max(1,len(periods)-1)
+    def yy(v):return T+(H-T-B)*(ymax-v)/(ymax-ymin)
+    svg=f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="100%" role="img" aria-label="مسار المؤشر" style="display:block;overflow:visible;font-family:Arial,sans-serif">'
+    for i in range(5):
+        v=ymin+(ymax-ymin)*i/4;y=yy(v)
+        svg+=f'<line x1="{L}" x2="{W-R}" y1="{y}" y2="{y}" stroke="#e6edf2"/><text x="{L-9}" y="{y+4}" fill="#65798a" font-size="12" text-anchor="end">{escape(fmt(round(v,3)))}</text>'
+    for i,p in enumerate(periods):
+        svg+=f'<text x="{xx(i)}" y="{H-13}" text-anchor="middle" font-size="12" fill="#536b78">{escape(str(p))}</text>'
+    for name,data in groups.items():
+        color=colors[name];segments=[];segment=[]
         for i,p in enumerate(periods):
-            value=data.get(p)
-            if value is None:segment+=1;continue
-            vals.append({"period":p,"order":i,"series":series,"segment":series+str(segment),"value":value})
-    colors={"المستهدف":"#137c80","النتيجة":"#3976a3","الوطني":"#d69b38","الأساس في الملف":"#8595a5","حد الهدف النصي":"#6b62a4"}
-    domain=list(groups)
-    base={"x":{"field":"period","type":"ordinal","sort":periods,"scale":{"domain":periods},"title":None},"y":{"field":"value","type":"quantitative","title":unit,"scale":{"zero":False}},"color":{"field":"series","type":"nominal","title":None,"scale":{"domain":domain,"range":[colors.get(v,CHART_COLORS[i%len(CHART_COLORS)]) for i,v in enumerate(domain)]}},"tooltip":[{"field":"period","title":"الفترة"},{"field":"series","title":"النوع"},{"field":"value","type":"quantitative","format":".4~f","title":unit}]}
-    actual_domain=[v for v in domain if any(r["series"]==v for r in vals)]
-    base["color"]["scale"]={"domain":actual_domain,"range":[colors.get(v,CHART_COLORS[domain.index(v)%len(CHART_COLORS)]) for v in actual_domain]}
-    ipc_chart(vals,{"encoding":base,"height":285,"layer":[{"mark":{"type":"line","strokeWidth":2.8},"encoding":{"detail":{"field":"segment"},"order":{"field":"order","type":"quantitative"},"strokeDash":{"condition":{"test":"datum.series === 'الوطني'","value":[6,4]},"value":[1,0]}}},{"mark":{"type":"point","filled":True,"size":65,"stroke":"white","strokeWidth":1}},{"transform":[{"filter":"datum.series === 'المستهدف' || datum.series === 'المستهدف الافتراضي'"}],"mark":{"type":"text","dy":-13,"fontSize":11,"fontWeight":"bold","color":"#137c80"},"encoding":{"text":{"field":"value","type":"quantitative","format":".4~f"},"color":{"value":"#137c80"}}}]})
+            v=data.get(p)
+            if v is None:
+                if segment:segments.append(segment);segment=[]
+            else:segment.append((i,p,v))
+        if segment:segments.append(segment)
+        for seg in segments:
+            pts=" ".join(f"{xx(i):.2f},{yy(v):.2f}" for i,p,v in seg)
+            dash=' stroke-dasharray="7 5"' if name=="الوطني" else ""
+            if name=="المستهدف" and len(seg)>1:
+                area=pts+f" {xx(seg[-1][0]):.2f},{H-B} {xx(seg[0][0]):.2f},{H-B}"
+                svg+=f'<polygon points="{area}" fill="{color}" opacity=".055"/>'
+            svg+=f'<polyline points="{pts}" stroke="{color}" stroke-width="2.8" fill="none" stroke-linejoin="round"{dash}/>'
+            for i,p,v in seg:
+                label=fmt(v)+("%" if unit=="%" else "")
+                svg+=f'<circle cx="{xx(i)}" cy="{yy(v)}" r="4.5" fill="{color}" stroke="white" stroke-width="1.5"><title>{escape(name+" · "+str(p)+" · "+label)}</title></circle>'
+                if name in ("المستهدف","المستهدف الافتراضي") and len(periods)<=5:
+                    svg+=f'<text x="{xx(i)}" y="{yy(v)-12}" font-size="12" font-weight="700" fill="{color}" text-anchor="middle">{escape(label)}</text>'
+    svg+='</svg>'
+    legend='<div class="ipc-viz-legend">'+''.join(f'<span><i style="background:{colors[name]}"></i>{escape(name)}</span>' for name,data in groups.items() if any(v is not None for v in data.values()))+'</div>'
+    st.markdown('<div class="ipc-viz"><div class="ipc-viz-unit">'+escape(unit)+'</div>'+svg+legend+'</div>',unsafe_allow_html=True)
 def ipc_matrix(rows,title,x_order,y_order=None):
     if title:st.markdown("##### "+title)
-    if not rows:st.caption("لا توجد بيانات.");return
+    if not rows:st.markdown('<div class="ipc-viz-empty">لا توجد بيانات</div>',unsafe_allow_html=True);return
+    labels=y_order or list(dict.fromkeys(r["label"] for r in rows))
+    lookup={(r["label"],r["period"]):r["state"] for r in rows}
     states=list(dict.fromkeys(r["state"] for r in rows))
-    ipc_chart(rows,{"height":max(150,27*len(set(r["label"] for r in rows))),"mark":{"type":"rect","cornerRadius":3,"stroke":"#ffffff","strokeWidth":1},"encoding":{"x":{"field":"period","type":"ordinal","sort":x_order,"title":None},"y":{"field":"label","type":"nominal","sort":y_order or None,"title":None},"color":{"field":"state","type":"nominal","title":None,"scale":{"domain":states,"range":[STATE_COLORS.get(v,"#8595a5") for v in states]}},"tooltip":[{"field":"label","title":"البند"},{"field":"period","title":"الفترة"},{"field":"state","title":"الحالة"}]}})
+    html='<div class="ipc-viz"><div class="ipc-matrix-scroll"><table class="ipc-matrix"><thead><tr><th>المؤشر / البند</th>'+''.join('<th>'+escape(str(p))+'</th>' for p in x_order)+'</tr></thead><tbody>'
+    for label in labels:
+        html+='<tr><th>'+escape(str(label))+'</th>'
+        for period in x_order:
+            state=lookup.get((label,period),"لا نتيجة")
+            color=STATE_COLORS.get(state,"#8595a5")
+            symbol={"محقق":"✓","مكتمل":"✓","متوفر":"✓","مستوفى":"✓","غير محقق":"!","متعثر":"!","متأخر":"!","لم ترد نتيجة":"!","يحتاج استكمال":"!","جارٍ":"◐"}.get(state,"—")
+            html+='<td><span title="'+escape(state,quote=True)+'" style="background:'+color+'22;color:'+color+';border:1px solid '+color+'44">'+symbol+'</span></td>'
+        html+='</tr>'
+    html+='</tbody></table></div><div class="ipc-viz-legend">'+''.join('<span><i style="background:'+STATE_COLORS.get(state,"#8595a5")+'"></i>'+escape(state)+'</span>' for state in states)+'</div></div>'
+    st.markdown(html,unsafe_allow_html=True)
 def ipc_flow(steps):
     html='<div style="display:flex;gap:8px;align-items:stretch;flex-wrap:wrap;direction:rtl;margin:12px 0 20px">'
     for i,(title,detail) in enumerate(steps):
@@ -237,6 +274,38 @@ IPC_STYLE="""<style>
 .ipc-legend i {width:9px;height:9px;border-radius:3px;display:inline-block}
 @media(max-width:1000px){.ipc-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.ipc-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.ipc-grid,.ipc-kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ipc-card,.ipc-kpi{padding:11px}.ipc-card .value{font-size:23px}.ipc-kpi .number{font-size:18px}.ipc-header{padding:18px}.ipc-header h1{font-size:1.35rem!important}.ipc-header .ipc-year{font-size:28px}}
+ 
+.ipc-viz{background:#fff;border:1px solid #dfe7ee;border-radius:15px;padding:16px;margin:8px 0 14px;min-width:0;box-sizing:border-box}
+.ipc-viz-unit{font-size:12px;color:#617585;margin-bottom:5px;text-align:right}
+.ipc-viz-legend{display:flex;gap:10px 18px;flex-wrap:wrap;justify-content:center;align-items:center;font-size:12px;color:#536b78;margin:12px 0 0}
+.ipc-viz-legend span{display:flex;align-items:center;gap:6px}
+.ipc-viz-legend i{height:9px;width:9px;border-radius:3px;display:inline-block}
+.ipc-viz-empty{background:white;border:1px solid #dfe7ee;border-radius:15px;padding:32px;text-align:center;color:#617585;margin:8px 0}
+.ipc-bullet{min-height:215px}
+.ipc-bullet-values{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin:4px 0 29px}
+.ipc-bullet-values span{display:block;font-size:12px;font-weight:700}
+.ipc-bullet-values strong{display:block;font-size:19px;color:#18374a;direction:ltr;text-align:right;font-variant-numeric:tabular-nums}
+.ipc-bullet-track{direction:ltr;position:relative;height:22px;background:#e8eef2;border-radius:6px;margin:0 8px}
+.ipc-bullet-fill{position:absolute;left:0;top:4px;height:14px;background:#3976a3;border-radius:4px}
+.ipc-bullet-tick{position:absolute;width:3px;height:36px;top:-7px;transform:translateX(-50%);border-radius:2px}
+.ipc-bullet-axis{display:flex;justify-content:space-between;direction:ltr;font-size:10px;color:#617585;margin:10px 8px 0;white-space:nowrap}
+.ipc-viz-foot{margin-top:17px;color:#617585;font-size:12px}
+.ipc-gauge-card{min-height:215px;display:flex;align-items:center;justify-content:center;gap:18px;flex-wrap:wrap}
+.ipc-gauge{direction:ltr;flex:0 0 132px;width:132px;height:132px;border-radius:50%;background:conic-gradient(#137c80 var(--fill),#e6edf2 0);display:grid;place-items:center}
+.ipc-gauge>div{width:108px;height:108px;background:white;border-radius:50%;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.ipc-gauge strong{font-size:25px;color:#18374a;font-variant-numeric:tabular-nums}
+.ipc-gauge span,.ipc-gauge-details span{font-size:12px;color:#637586}
+.ipc-gauge-details{display:flex;flex-direction:column;gap:3px;min-width:110px}
+.ipc-gauge-details strong{color:#137c80;font-size:14px;margin-bottom:5px}
+.ipc-gauge-details b{font-size:17px;color:#18374a;direction:ltr;text-align:right}
+.ipc-matrix-scroll{overflow-x:auto}
+.ipc-matrix{width:100%;border-collapse:separate!important;border-spacing:5px!important;table-layout:auto;font-size:12px;border:none!important}
+.ipc-matrix th,.ipc-matrix td{border:none!important;padding:2px!important;vertical-align:middle}
+.ipc-matrix th{color:#435a6a;font-weight:600;white-space:normal}
+.ipc-matrix thead th:not(:first-child){text-align:center;direction:ltr}
+.ipc-matrix tbody th{min-width:135px;max-width:260px;line-height:1.4;text-align:right}
+.ipc-matrix td span{display:block;min-width:26px;padding:6px 3px;border-radius:5px;text-align:center;font-size:13px;font-weight:700}
+@media(max-width:520px){.ipc-viz{padding:10px}.ipc-bullet-values{gap:4px}.ipc-bullet-values strong{font-size:15px}.ipc-bullet-values span{font-size:11px}.ipc-matrix tbody th{min-width:100px;font-size:11px}}
 </style>"""
 def ipc_cards(items):
     html='<div class="ipc-grid">'
@@ -261,26 +330,32 @@ def ipc_pyramid():
     st.markdown(html+'</div>',unsafe_allow_html=True)
     st.caption("الأعداد تخص قوائم الشركة والتجمع، لا قسم مكافحة العدوى. قسمنا يغطي 7 مؤشرات. لكل جهة قائمتها المستقلة.")
 def ipc_bullet(b,t,n,a,unit,d):
-    # One indicator at a time; no comparison of raw rates with percentages.
     if t is None:return
     vals=[v for v in (b,t,n,a) if v is not None]
-    maximum=max(vals+[0]);limit=max(1,maximum*1.16) if maximum==0 else maximum*1.16
-    if unit=="%":limit=100 if maximum<=100 else limit
-    data=[{"band":"المؤشر","kind":"المجال","value":limit},{"band":"المؤشر","kind":"المستهدف","value":t}]
-    for label,v in (("الأساس",b),("الوطني",n),("النتيجة",a)):
-        if v is not None:data.append({"band":"المؤشر","kind":label,"value":v})
-    enc={"x":{"field":"value","type":"quantitative","title":unit,"scale":{"domain":[0,limit]},"axis":{"format":".4~f"}},"y":{"field":"band","type":"nominal","axis":None,"title":None},"tooltip":[{"field":"kind","title":"القيمة"},{"field":"value","type":"quantitative","format":".4~f"}]}
-    ipc_chart(data,{"height":74,"encoding":enc,"layer":[{"transform":[{"filter":"datum.kind === 'المجال'"}],"mark":{"type":"bar","size":30,"color":"#e8eef2","cornerRadiusEnd":5}},{"transform":[{"filter":"datum.kind === 'النتيجة'"}],"mark":{"type":"bar","size":17,"color":"#3976a3","cornerRadiusEnd":3}},{"transform":[{"filter":"datum.kind !== 'المجال' && datum.kind !== 'النتيجة'"}],"mark":{"type":"tick","size":38,"thickness":3},"encoding":{"color":{"field":"kind","type":"nominal","title":None,"scale":{"domain":["الأساس","الوطني","المستهدف"],"range":["#8595a5","#d69b38","#137c80"]}}}}]})
-    if a is None:st.caption("لم تُسجل نتيجة قابلة للتقييم.")
+    maximum=max(vals+[0]);limit=100 if unit=="%" and maximum<=100 else max(.01,maximum*1.16) if maximum else 1
+    def pos(v):return max(0,min(100,100*v/limit))
+    def value(v):return fmt(v)+("%" if unit=="%" and v is not None else "")
+    html='<div class="ipc-viz ipc-bullet"><div class="ipc-bullet-values">'
+    for label,v,color in (("الأساس",b,"#8595a5"),("الوطني",n,"#b47c19"),("المستهدف",t,"#137c80"),("النتيجة",a,"#3976a3")):
+        html+='<div><span style="color:'+color+'">'+escape(label)+'</span><strong>'+escape(value(v))+'</strong></div>'
+    html+='</div><div class="ipc-bullet-track">'
+    if a is not None:html+='<div class="ipc-bullet-fill" style="width:'+str(pos(a))+'%"></div>'
+    for label,v,color in (("الأساس",b,"#8595a5"),("الوطني",n,"#d69b38"),("المستهدف",t,"#137c80")):
+        if v is not None:html+='<span class="ipc-bullet-tick" title="'+escape(label+" "+value(v),quote=True)+'" style="left:'+str(pos(v))+'%;background:'+color+'"></span>'
+    html+='</div><div class="ipc-bullet-axis">'+''.join('<span>'+escape(value(round(limit*i/4,4)))+'</span>' for i in range(5))+'</div>'
+    html+='<div class="ipc-viz-foot">'+("بانتظار القياس" if a is None else "محقق" if (a>=t if d=="up" else a<=t) else "غير محقق")+'</div></div>'
+    st.markdown(html,unsafe_allow_html=True)
 def ipc_achievement_meter(b,t,a,d,unit):
     value=achieved(b,t,a,d)
-    if value is None:
-        st.caption("نسبة التحقيق غير متاحة قبل القياس.");return
-    sign=1 if d=="up" else -1;needed=sign*(t-b);progress=sign*(a-b)
-    rows=[{"part":"محقق","value":value},{"part":"متبقٍ","value":100-value}]
-    ipc_chart(rows,{"height":140,"layer":[{"mark":{"type":"arc","innerRadius":50,"outerRadius":66,"stroke":"white"},"encoding":{"theta":{"field":"value","type":"quantitative","stack":True},"color":{"field":"part","type":"nominal","title":None,"scale":{"domain":["محقق","متبقٍ"],"range":["#137c80","#e4ebf0"]}},"tooltip":[{"field":"part","title":"البند"},{"field":"value","type":"quantitative","format":".1f","title":"%"}]}},{"transform":[{"aggregate":[{"op":"max","field":"value","as":"dummy"}]}],"mark":{"type":"text","fontSize":27,"fontWeight":"bold","color":"#18374a"},"encoding":{"text":{"value":f"{value:.1f}%"}}}]})
-    st.caption("التحسن المطلوب: "+fmt(needed)+" · التحسن المتحقق: "+fmt(progress)+" · "+unit)
-    if needed==0:st.caption("حالة ثبات الأساس والمستهدف: قاعدة 100/0 التشغيلية المقترحة.")
+    percent=0 if value is None else value
+    text="—" if value is None else f"{value:.1f}%"
+    state="بانتظار القياس" if value is None else "محقق" if (a>=t if d=="up" else a<=t) else "غير محقق"
+    sign=1 if d=="up" else -1
+    needed=sign*(t-b) if t is not None and b is not None else None
+    progress=sign*(a-b) if a is not None and b is not None else None
+    html='<div class="ipc-viz ipc-gauge-card"><div class="ipc-gauge" style="--fill:'+str(percent)+'%"><div><strong>'+escape(text)+'</strong><span>نسبة التحقيق</span></div></div><div class="ipc-gauge-details"><strong>'+escape(state)+'</strong><span>التحسن المطلوب</span><b>'+escape(fmt(needed))+'</b><span>التحسن المتحقق</span><b>'+escape(fmt(progress))+'</b></div></div>'
+    st.markdown(html,unsafe_allow_html=True)
+    if needed==0 and value is not None:st.caption("حالة ثبات الأساس والمستهدف: قاعدة 100/0 المقترحة.")
 def ipc_peer_bands(peer,a,d,unit):
     if not peer or peer.get("direction")!=d or not peer.get("source") or any(peer.get(k) is None for k in ("p12","p23","p34")):
         st.caption("حدود الشرائح غير مسجلة.");return
@@ -597,9 +672,8 @@ def render_operational_plan(connect,user,page=None):
             ipc_trend(trend_rows(selected_k),"مسار المؤشر",unit)
             left,right=st.columns(2)
             with left:
-                st.markdown("##### مقارنة القيم | Bullet chart")
+                st.markdown("##### مقارنة القيم")
                 ipc_bullet(b,t,n if period=="Y" or comparable_period(selected_k) else None,a,unit,d)
-                st.caption("الرمادي: الأساس · الذهبي: الوطني · التركواز: المستهدف · الأزرق: النتيجة")
             with right:
                 st.markdown("##### نسبة التحقيق")
                 ipc_achievement_meter(b,t,a,d,unit)
