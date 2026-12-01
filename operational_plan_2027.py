@@ -3,7 +3,7 @@
 import streamlit as st
 import json, csv, io, math, datetime, calendar, zipfile
 
-IPC_RELEASE = "2026.12.01-r18"
+IPC_RELEASE = "2026.12.01-r19"
 PLAN_SOURCE = "IPC_Operational Plan 2027.pptx"
 PLAN_VERSION = "IPC-2027-source-2026-11-30"
 from html import escape
@@ -408,9 +408,6 @@ def render_operational_plan(connect,user,page=None):
             st.markdown("#### أقسام الخطة التشغيلية")
             page=st.radio("أقسام الخطة التشغيلية",IPC_PAGES,format_func=lambda p:IPC_NAV_LABELS[p],key="ipc27_page",label_visibility="collapsed")
     st.markdown('<div class="ipc-header"><div><div class="ipc-kicker">QASSIM HEALTH CLUSTER · IPC</div><h1>الخطة التشغيلية لمكافحة العدوى</h1><div class="ipc-sub">'+escape(IPC_NAV_LABELS[page][4:])+' · تجمع القصيم الصحي</div></div><div class="ipc-year">2027</div></div>',unsafe_allow_html=True)
-    st.caption("المرجع: "+PLAN_SOURCE+" | "+("تم تسجيل اعتماد خارجي مطابق" if approval_current() else "معتمدة للتخطيط الداخلي؛ الاعتماد الخارجي غير مكتمل")+(" | صلاحية استعراض" if not editor else ""))
-    with st.expander("معلومات الاستخدام والإصدار"):
-        st.caption("الإصدار: "+IPC_RELEASE+" · البيانات مجمعة فقط؛ لا تدخل معلومات تعريفية للمرضى. لا تغني اللوحة عن قنوات الإبلاغ الرسمية.")
     if page=="القيادة":
         q=st.selectbox("الربع المعروض",[1,2,3,4],key="ipc27_dashq")
         ms=milestones();done=sum(v.get("status")=="مكتمل" for _,_,v in ms)
@@ -419,7 +416,6 @@ def render_operational_plan(connect,user,page=None):
         gaps=sum(status(k,q).startswith("🔴") for k in KPIS)
         documented=sum(ready_for_approval(k) for k in KPIS)
         ipc_cards([("المؤشرات",f"{ready}/7","المستهدفات من الملف الرئيسي",100*ready/7),("النتائج المسجلة",f"{measured}/7",f"الربع {q} · تغطية القياس",100*measured/7),("إنجاز المبادرات",f"{done}/56","معالم مكتملة من الخطة المقترحة",100*done/56),("جاهزية الرفع",f"{documented}/7","مؤشرات مكتملة التوثيق",100*documented/7)])
-        st.caption("7 أهداف استراتيجية · 7 أهداف تشغيلية · 7 مؤشرات من الملف الرئيسي · 14 مبادرة مساندة مقترحة و56 معلماً")
         st.subheader("المؤشرات | Q"+str(q))
         cards=[]
         for k in KPIS:
@@ -431,7 +427,7 @@ def render_operational_plan(connect,user,page=None):
         st.subheader("مسار الأداء")
         chart_k=st.selectbox("عرض مسار المؤشر",KPIS,format_func=lambda k:f"{k[0]} · {k[4]}",key="ipc27_dash_chart_k")
         ipc_trend(trend_rows(chart_k),"المسار الربعي من الملف الرئيسي مقابل النتائج",cfg(chart_k).get("unit","قيمة المؤشر"))
-        st.caption("نقطة 2026 هي خط الأساس الوارد في الملف، ثم المستهدفات الربعية. النتائج تظهر بعد تسجيلها؛ غيابها لا يعني صفراً.")
+        st.caption("2026: خط الأساس · Q1–Q4: المستهدفات والنتائج")
         l,r=st.columns(2)
         with l:
             ipc_donut([{"label":"محقق","value":sum(status(k,q).startswith("🟢") for k in KPIS)},{"label":"غير محقق","value":gaps},{"label":"لا نتيجة","value":7-measured}],"حالة المؤشرات في الربع")
@@ -442,8 +438,7 @@ def render_operational_plan(connect,user,page=None):
         with st.expander("الجدول السنوي والربعي من الملف الرئيسي"):
             st.subheader("المستهدفات السنوية والربعية | الملف الرئيسي")
             st.dataframe([{"المؤشر":k[4],"الأساس 2026":PLAN_VALUES[k[0]][0],"الوطني":PLAN_VALUES[k[0]][1],"مستهدف 2027":PLAN_VALUES[k[0]][2],"Q1":PLAN_VALUES[k[0]][3][0],"Q2":PLAN_VALUES[k[0]][3][1],"Q3":PLAN_VALUES[k[0]][3][2],"Q4":PLAN_VALUES[k[0]][3][3],"النتيجة السنوية":annual(k)} for k in KPIS],hide_index=True,use_container_width=True)
-            st.caption("المستهدفات كما وردت في جدول الملف؛ بيانات الأداء الفعلية لا تُستبدل بالأساس، والفروق مع الأهداف النصية موثقة في صفحة المؤشرات.")
-            st.caption("خطوط الأساس من ملف القسم؛ لا تُعد نتائج 2026 النهائية محققة قبل الإقفال والتوثيق. المستهدف الوطني هنا كما ورد في ملف القسم.")
+            st.caption("خط أساس 2026 بانتظار توثيق الإقفال السنوي.")
             st.markdown("##### تقييم بلوغ الأهداف السنوية والحدود النصية")
             st.dataframe(annual_goal_rows(),hide_index=True,use_container_width=True)
             st.caption("التقييم مستقل للجدول ونص الهدف؛ في المؤشر 63 قد يتحقق الجدول دون تحقق النص.")
@@ -458,7 +453,6 @@ def render_operational_plan(connect,user,page=None):
         c[2].metric("فجوات الفترة",gaps if any(qtargets(cfg(k),direction(k))[q-1] is not None and quarter(k,q) is not None for k in KPIS) else "لا قياس")
         st.caption(f"تغطية احتساب التحقيق: {len(available)}/7؛ الالتزام يغطي {len(comparable)}/{len(regulatory)} من المؤشرات التنظيمية. لا يُعرض متوسط كلي ناقص على أنه نتيجة الخطة.")
         st.progress(done/56,text=f"إنجاز المعالم: {done} من 56")
-        st.caption(f"تغطية القياس للربع: {measured}/7؛ غياب البيانات لا يعني صفراً أو تحقيقاً.")
         rows=[]
         for k in KPIS:
             x=cfg(k);a=quarter(k,q);t=qtargets(x,direction(k))[q-1];ac=achieved(x.get("b"),t,a,direction(k))
@@ -545,7 +539,7 @@ def render_operational_plan(connect,user,page=None):
             ipc_flow([("الأهداف","SO / OO"),("المستهدفات","7 مؤشرات"),("التنفيذ","المبادرات"),("القياس","النتائج"),("التصحيح","الانحراف والتكلفة"),("التحقق","الأثر والتقرير")])
     elif page=="الأهداف والمبادرات":
         st.subheader("خريطة الأهداف الاستراتيجية والتشغيلية")
-        st.caption("المرجع الرئيسي: "+PLAN_SOURCE+" — الشريحتان 1–2. المرجعيات والأهداف من الملف مباشرة؛ المبادرات التالية مقترحات تنفيذية مساندة.")
+        st.caption("الأهداف المعتمدة للتخطيط والمبادرات التنفيذية المقترحة.")
         st.markdown("#### المرجعيات والأهداف الاستراتيجية")
         st.dataframe([{"الرمز":so,"المصدر":source,"المتطلب المرجعي":name,"المؤشر":num,"مرجع الوثيقة":next(k[1]+" · "+k[2] for k in KPIS if k[0]==num)} for so,num,source,name in STRATEGIC],hide_index=True,use_container_width=True)
         st.markdown("#### الأهداف التشغيلية لعام 2027")
@@ -581,7 +575,6 @@ def render_operational_plan(connect,user,page=None):
                         else:save(f"milestone:{p[0]}:{q}",{"status":state,"evidence":evidence,"note":note})
     elif page=="المستهدفات":
         st.subheader("مستهدفات 2027")
-        st.caption("السنوي والربعي من الشريحتين 3–4 من الملف الرئيسي، دون إعادة توزيع أو تغيير.")
         st.dataframe([{"المؤشر":k[4],"الأساس 2026":PLAN_VALUES[k[0]][0],"الوطني":PLAN_VALUES[k[0]][1],"مستهدف 2027":PLAN_VALUES[k[0]][2],"Q1":PLAN_VALUES[k[0]][3][0],"Q2":PLAN_VALUES[k[0]][3][1],"Q3":PLAN_VALUES[k[0]][3][2],"Q4":PLAN_VALUES[k[0]][3][3]} for k in KPIS],hide_index=True,use_container_width=True)
         with st.expander("ملاحظات التوثيق والمراجعة الحسابية"):
             st.write("الأساس من الملف؛ يلزم التحقق من إقفال 2026 قبل الرفع. القيم المرجعية غير واردة صراحة. توجد فروق بين الأهداف النصية والجدول، خاصة 63 وخلية المحسوب 58.")
@@ -589,9 +582,10 @@ def render_operational_plan(connect,user,page=None):
         x=get("kpi:"+str(k[0]))
         st.write(f"{k[1]} | {k[2]} | {k[3]} | {k[10]}")
         guidance,reference,caution=KPI_GUIDANCE[k[0]]
-        st.info(guidance)
-        st.caption(reference)
-        st.warning(caution)
+        with st.expander("تعريف المؤشر وطريقة القياس"):
+            st.write(guidance)
+            st.caption(reference)
+            st.write(caution)
         st.subheader("تجهيز خط أساس 2026 | مسودة مستقلة")
         prepkey="prep26:"+str(k[0])
         prep=get(prepkey)
@@ -795,7 +789,7 @@ def render_operational_plan(connect,user,page=None):
         st.caption("المعدلات تجمع البسط والمقام، لا متوسط النتائج الشهرية. لا تعرض نتيجة الربع أو السنة دون اكتمال الأشهر؛ النتيجة المباشرة تحتاج إدخال كل فترة على حدة. قاعدة تساوي الأساس والمستهدف (100 عند بلوغه وإلا 0) مقترحة للمراجعة.")
     elif page=="البرنامج الوقائي":
         st.subheader("خطة IPC السنوية المبنية على المخاطر | ICRA")
-        st.caption("IPC KSA Training Course Levels، ص653–668: مراجعة البيانات السنوية وتقييم المخاطر وربط الأولويات بأهداف وتدخلات ومسؤولين وطرق تقييم. ICRA السريري مستقل عن سجل مخاطر تنفيذ خطة الصحة القابضة.")
+        st.caption("تقييم مخاطر العدوى وتحديد الأولويات والتدخلات.")
         domains=[("ICRA-01","عدوى الأجهزة: CAUTI / CLABSI / PVAP","OO-02 / OO-03 / OO-04 / OO-05"),("ICRA-02","عدوى موضع الجراحة وإعادة معالجة الأدوات","OO-09"),("ICRA-03","MDRO والتفشيات والعزل","OO-06"),("ICRA-04","نظافة اليدين والاحتياطات القياسية","OO-01"),("ICRA-05","تنظيف وتطهير الأسطح في المنشآت الصحية، وتعقيم الأجهزة الطبية","OO-09"),("ICRA-06","تعرضات العاملين والوقاية التنفسية","OO-09"),("ICRA-07","جودة الترصد والبيانات","OO-08")]
         st.caption("المجالات المقترحة قابلة للتقييم حسب نطاق الخدمة. لا توجد درجات خطر فعلية مدخلة مسبقاً. مقياس 1–5 لكل عامل، والدرجة = الاحتمال × الأثر × ضعف الاستعداد (1 = استعداد مرتفع، 5 = ضعف مرتفع)؛ هذا السلم تصميم داخلي يحتاج اعتماد أداة ICRA.")
         domain=st.selectbox("مجال تقييم الخطر",domains,format_func=lambda v:v[0]+" | "+v[1])
@@ -822,7 +816,6 @@ def render_operational_plan(connect,user,page=None):
         st.dataframe(icra,hide_index=True,use_container_width=True)
         st.download_button("تنزيل تقييم المخاطر السنوي ICRA",csv_bytes(icra),"IPC2027-ICRA.csv","text/csv")
         st.subheader("خطة التدريب المبنية على الاحتياج والكفاءة")
-        st.caption("IPC KSA Training Course Levels، ص693–706: تدريب أساسي ومتخصص حسب فجوات المعرفة والمهارة، تدريب عملي وتقييم كفاءة، وتحديث الخطة عند ارتفاع معدلات العدوى.")
         programs=[("TR-01","BICSL / الاحتياطات الأساسية"),("TR-02","نظافة اليدين وتوحيد المراقبين"),("TR-03","حزم القسطرة البولية والخط المركزي"),("TR-04","PVAP والعناية التنفسية"),("TR-05","التفشيات والعزل وMDRO"),("TR-06","إعادة معالجة الأجهزة الطبية (CSSD) وتنظيف وتطهير الأسطح في المنشآت الصحية"),("TR-07","صحة العاملين والتعرضات"),("TR-08","ترصد HAI والتحقق من البيانات")]
         prog=st.selectbox("المسار التدريبي المقترح",programs,format_func=lambda v:v[0]+" | "+v[1])
         q=st.selectbox("ربع التدريب",[1,2,3,4],key="ipc27_training_q")
@@ -856,7 +849,7 @@ def render_operational_plan(connect,user,page=None):
         st.download_button("تنزيل الخطة التدريبية ومؤشرات الكفاءة",csv_bytes(training),"IPC2027-training.csv","text/csv")
         st.caption("إتمام التدريب لا يساوي الحصول على رخصة BICSL؛ يُحسب مؤشر الرخصة من الأعداد المعتمدة في المصدر الرسمي، ولا تضاف هذه المقاييس إلى نموذج رفع المؤشرات السبعة.")
         st.subheader("متابعة البرامج الوقائية | مؤشرات مساندة مستقلة")
-        st.caption("استناداً إلى بطاقة الأداء التشغيلي GDIPC 2025، ملف IPC KSA Resources ص7318–7323. لا تُعتبر الأوزان أو الحدود التاريخية أهدافاً معتمدة لعام 2027. السجل التالي للمتابعة الداخلية، لا للرفع ضمن المؤشرات السبعة.")
+        st.caption("مؤشرات مساندة للمتابعة الداخلية، خارج مؤشرات الرفع السبعة.")
         support=[("S-01","الكشف والإبلاغ عن التفشيات في المدة المحددة","البلاغات في المدة المحددة","إجمالي بلاغات التفشيات","GDIPC Platform"),("S-02","احتواء التفشيات","تفشيات C المحتواة","إجمالي التفشيات","GDIPC Platform"),("S-03","الالتزام بمعايير مكافحة العدوى ICA","نسبة معتمدة مباشرة","", "GDIPC Platform"),("S-04","تغطية رخص BICSL","عدد الحاصلين على الرخصة","عدد العاملين المستهدفين","Hesn+")]
         item=st.selectbox("مؤشر البرنامج المساند",support,format_func=lambda z:z[0]+" · "+z[1])
         q=st.selectbox("فترة المتابعة",[1,2,3,4],key="ipc27_support_q")
@@ -915,7 +908,7 @@ def render_operational_plan(connect,user,page=None):
         st.caption("تُدار الإجراءات التصحيحية ومتابعة التكلفة في صفحة الانحرافات والتكلفة، باستخدام نفس السجلات السابقة.")
     elif page=="الانحرافات والتكلفة":
         st.subheader("الانحرافات والإجراءات التصحيحية")
-        st.caption("IPC Operational Plan 2027: المستهدفات من الملف الرئيسي. نموذج الخطة التشغيلية، الشرائح 29–32: الفجوة، السبب، الإجراء، المالك، الموعد، الموارد والتكلفة. جميع تكاليف هذه الصفحة إضافية للتصحيح فقط وليست تكلفة العدوى السريرية.")
+        st.caption("متابعة التعثر والتكاليف الإضافية للتصحيح.")
         dev=deviation_rows()
         pending=[r for r in dev if r["استعادة الأداء"]!="متحقق بعد التحقق"]
         ipc_cards([("تحتاج متابعة",len(pending),"الحالات التي لم يثبت تعافيها",None),("إجراءات متأخرة",sum(r["متأخر"]=="نعم" for r in pending),"تجاوز موعد التنفيذ",None),("تعافٍ موثق",len(dev)-len(pending),"بعد التحقق من الأثر",None),("دون خطة",sum(not r["الإجراء"] for r in pending),"تحتاج إجراءً ومسؤولاً",None)])
@@ -942,7 +935,6 @@ def render_operational_plan(connect,user,page=None):
                 vals=[z[field] for z in dev if z["_id"]==k0[0] and z[field] is not None]
                 if vals:cost_rows.append({"label":k0[4],"series":label,"value":sum(vals)})
         ipc_bars(cost_rows,"تكاليف التصحيح الإضافية حسب المؤشر","ر.س")
-        st.caption("مبالغ التكاليف المسجلة فقط؛ مجموع تقديرات جزئية وليس ميزانية نهائية.")
         filter_mode=st.selectbox("عرض الحالات",["تحتاج متابعة","جميع الحالات","متأخرة","تعافٍ موثق"],key="ipc27_dev_filter")
         selected=dev if filter_mode=="جميع الحالات" else [r for r in pending if r["متأخر"]=="نعم"] if filter_mode=="متأخرة" else [r for r in dev if r["استعادة الأداء"]=="متحقق بعد التحقق"] if filter_mode=="تعافٍ موثق" else pending
         if selected:
@@ -966,7 +958,7 @@ def render_operational_plan(connect,user,page=None):
             ipc_bars([{"label":label,"value":value} for label,value in (("المستهدف الأصلي",t),("النتيجة الأصلية",a),("مستهدف التحقق",v.get("follow_target")),("نتيجة التحقق",v.get("follow_value")))],"مقارنة الأداء قبل التدخل وبعده",x.get("unit","قيمة المؤشر"),["المستهدف الأصلي","النتيجة الأصلية","مستهدف التحقق","نتيجة التحقق"])
         with r:
             ipc_bars([{"label":label,"value":v.get(field)} for label,field in (("التقديرية","estimate"),("المعتمدة","budget"),("الفعلية","spent"))],"تكلفة الإجراء المحدد","ر.س",["التقديرية","المعتمدة","الفعلية"])
-        st.caption("تعرض الرسومات قيم السجل المحفوظ فقط. اختلاف فترة القياس أو مقامه يستلزم التحقق قبل استنتاج أثر التدخل.")
+        st.caption("المقارنة تتطلب قياساً مماثلاً قبل التدخل وبعده.")
         def numeric_text(name):return str(v[name]) if v.get(name) is not None else ""
         with st.form("ipc27_"+key):
             cause=st.text_area("تحليل السبب الجذري والفجوة",v.get("cause",""),disabled=not editor)
@@ -1035,7 +1027,8 @@ def render_operational_plan(connect,user,page=None):
         ipc_bars([{"label":p[0],"value":get("resource:"+p[0]).get("cost")} for p in PROJECTS],"التكلفة التقديرية المسجلة حسب المبادرة","ر.س")
         st.caption("تكاليف المبادرات مستقلة عن تكلفة الإجراءات التصحيحية الإضافية.")
         ipc_donut([{"label":"متوفر","value":sum(v is not None for v in costs)},{"label":"لا نتيجة","value":sum(v is None for v in costs)}],"تغطية تقديرات التكلفة")
-        st.subheader("بوابة الجاهزية والاعتماد")
+        st.subheader("الجاهزية والاعتماد")
+        st.caption("الاعتماد الخارجي: "+("موثق" if approval_current() else "غير مكتمل"))
         checks=readiness_checks()
         reviews=get("readiness:review")
         if reviews.get("source_version")!=PLAN_VERSION:reviews={}
@@ -1083,7 +1076,7 @@ def render_operational_plan(connect,user,page=None):
         st.caption("تسجيل بيانات قرار موجود خارج النظام؛ ليس توقيعاً إلكترونياً أو اعتماداً صادراً من المنصة.")
     else:
         st.subheader("التقرير الشهري للجنة التنفيذية | نطاق القسم")
-        st.caption("منهجية 2027، ص2–3 من الملف: التجمع يعد تقريراً شهرياً للجنة التنفيذية يتضمن النتيجة والمستهدف والفجوة وأسبابها والتحسن والتصحيح. هذا التقرير يغطي مؤشرات القسم السبعة فقط؛ ليس تقرير التجمع الكامل أو تقرير المجالس الذي تعده إدارة الأداء. المنهجية تذكر 172 مؤشراً، بينما نموذج الرفع ش19 يذكر 171 (قاموس V3.1)؛ يلزم تأكيد نسخة المكتبة لدى إدارة الأداء، دون تغيير رموز القسم السبعة.")
+        st.caption("التقرير الشهري لمؤشرات القسم السبعة.")
         month=st.selectbox("شهر التقرير",list(range(1,13)),format_func=lambda m:f"{m:02d}/2027",key="ipc27_committee_month")
         k=st.selectbox("المؤشر لمراجعة التقرير",KPIS,format_func=lambda k:k[1]+" · "+k[4],key="ipc27_committee_kpi")
         mkey=f"monthlyreview:{k[0]}:{month}";mv=get(mkey)
@@ -1119,6 +1112,12 @@ def render_operational_plan(connect,user,page=None):
         st.download_button("تنزيل تقرير القسم الشهري للجنة التنفيذية CSV",csv_bytes(committee),f"IPC2027-committee-{month:02d}.csv","text/csv",use_container_width=True)
         st.divider()
         st.subheader("مركز التقارير والتصدير")
+        with st.expander("المراجع وضوابط الاستخدام"):
+            st.write("المرجع الرئيسي: "+PLAN_SOURCE)
+            st.write("منهجية 2027 ونموذج تطوير الخطة؛ دليل وقاية للترصد 2026؛ مراجع IPC KSA والتدريب. أهداف ومؤشرات الملف الرئيسي محفوظة دون تعديل.")
+            st.caption("مراجع البرنامج الوقائي: Training Course Levels ص653–668 و693–706؛ بطاقة GDIPC 2025 في Resources ص7318–7323. المراجع التاريخية ليست مستهدفات 2027.")
+            st.caption("اختلاف عدد مؤشرات المكتبة: 172 في المنهجية و171 في نموذج الرفع؛ يلزم تأكيد النسخة لدى إدارة الأداء.")
+            st.caption("البيانات مجمعة فقط؛ لا تدخل معلومات تعريفية للمرضى. لا تغني اللوحة عن قنوات الإبلاغ الرسمية. الإصدار: "+IPC_RELEASE)
         st.caption("يمكن تنزيل المسودات والتقارير الداخلية مباشرة؛ الاعتماد مطلوب فقط لتصدير نسخة الرفع المعتمدة.")
         rows=[]
         for k in KPIS:
