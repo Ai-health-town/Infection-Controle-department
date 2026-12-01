@@ -3,7 +3,7 @@
 import streamlit as st
 import json, csv, io, math, datetime, calendar, zipfile
 
-IPC_RELEASE = "2026.12.01-r17"
+IPC_RELEASE = "2026.12.01-r18"
 PLAN_SOURCE = "IPC_Operational Plan 2027.pptx"
 PLAN_VERSION = "IPC-2027-source-2026-11-30"
 from html import escape
@@ -420,12 +420,12 @@ def render_operational_plan(connect,user,page=None):
         documented=sum(ready_for_approval(k) for k in KPIS)
         ipc_cards([("المؤشرات",f"{ready}/7","المستهدفات من الملف الرئيسي",100*ready/7),("النتائج المسجلة",f"{measured}/7",f"الربع {q} · تغطية القياس",100*measured/7),("إنجاز المبادرات",f"{done}/56","معالم مكتملة من الخطة المقترحة",100*done/56),("جاهزية الرفع",f"{documented}/7","مؤشرات مكتملة التوثيق",100*documented/7)])
         st.caption("7 أهداف استراتيجية · 7 أهداف تشغيلية · 7 مؤشرات من الملف الرئيسي · 14 مبادرة مساندة مقترحة و56 معلماً")
-        st.subheader("المؤشرات | الربع "+str(q))
+        st.subheader("المؤشرات | Q"+str(q))
         cards=[]
         for k in KPIS:
             x=cfg(k);t=qtargets(x,direction(k))[q-1];a=quarter(k,q)
-            state="بانتظار القياس" if a is None else "محقق" if status(k,q).startswith("🟢") else "غير محقق"
-            unit=x.get("unit","قيمة المؤشر");suffix="%" if k[0]==52 else ""
+            state=("غير مستحق بعد" if saudi_today()<=datetime.date(2027,q*3,calendar.monthrange(2027,q*3)[1]) else "بانتظار القياس") if a is None else "محقق" if status(k,q).startswith("🟢") else "غير محقق"
+            unit=x.get("unit","قيمة المؤشر");unit="الوحدة حسب البطاقة" if "تحدد" in unit else unit;suffix="%" if k[0]==52 else ""
             cards.append((k[0],k[4],k[2],fmt(t)+suffix,fmt(a)+suffix if a is not None else "—",state,unit))
         ipc_kpi_cards(cards)
         st.subheader("مسار الأداء")
@@ -444,9 +444,9 @@ def render_operational_plan(connect,user,page=None):
             st.dataframe([{"المؤشر":k[4],"الأساس 2026":PLAN_VALUES[k[0]][0],"الوطني":PLAN_VALUES[k[0]][1],"مستهدف 2027":PLAN_VALUES[k[0]][2],"Q1":PLAN_VALUES[k[0]][3][0],"Q2":PLAN_VALUES[k[0]][3][1],"Q3":PLAN_VALUES[k[0]][3][2],"Q4":PLAN_VALUES[k[0]][3][3],"النتيجة السنوية":annual(k)} for k in KPIS],hide_index=True,use_container_width=True)
             st.caption("المستهدفات كما وردت في جدول الملف؛ بيانات الأداء الفعلية لا تُستبدل بالأساس، والفروق مع الأهداف النصية موثقة في صفحة المؤشرات.")
             st.caption("خطوط الأساس من ملف القسم؛ لا تُعد نتائج 2026 النهائية محققة قبل الإقفال والتوثيق. المستهدف الوطني هنا كما ورد في ملف القسم.")
-            with st.expander("تقييم بلوغ الأهداف السنوية والحدود النصية"):
-                st.dataframe(annual_goal_rows(),hide_index=True,use_container_width=True)
-                st.caption("التقييم مستقل للجدول ونص الهدف؛ في المؤشر 63 قد يتحقق الجدول دون تحقق النص.")
+            st.markdown("##### تقييم بلوغ الأهداف السنوية والحدود النصية")
+            st.dataframe(annual_goal_rows(),hide_index=True,use_container_width=True)
+            st.caption("التقييم مستقل للجدول ونص الهدف؛ في المؤشر 63 قد يتحقق الجدول دون تحقق النص.")
         ratios=[achieved(cfg(k).get("b"),qtargets(cfg(k),direction(k))[q-1],quarter(k,q),direction(k)) for k in KPIS]
         available=[v for v in ratios if v is not None]
         regulatory=[k for k in KPIS if "QFR" in k[2] or "SOF" in k[2]]
@@ -510,11 +510,11 @@ def render_operational_plan(connect,user,page=None):
             st.caption("وفق نموذج تطوير الخطة: مرتفع 15 فأكثر، متوسط 8–14، منخفض 7 فأقل. لا يعتبر غياب القياس أداءً سليماً.")
             if actionable:st.dataframe(actionable,use_container_width=True,hide_index=True)
             if risk_rows:
-                with st.expander("المخاطر المرتفعة المفتوحة"):
-                    st.dataframe(sorted(risk_rows,key=lambda v:v["الدرجة"],reverse=True),use_container_width=True,hide_index=True)
+                st.markdown("##### المخاطر المرتفعة المفتوحة")
+                st.dataframe(sorted(risk_rows,key=lambda v:v["الدرجة"],reverse=True),use_container_width=True,hide_index=True)
             if overdue_cars:
-                with st.expander("الإجراءات التصحيحية المتأخرة"):
-                    st.dataframe(overdue_cars,use_container_width=True,hide_index=True)
+                st.markdown("##### الإجراءات التصحيحية المتأخرة")
+                st.dataframe(overdue_cars,use_container_width=True,hide_index=True)
         with st.expander("متابعة المبادرات والمعالم التنفيذية"):
             st.subheader("خريطة الإنجاز الربعية")
             progress=[]
