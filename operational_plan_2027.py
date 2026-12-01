@@ -3,7 +3,7 @@
 import streamlit as st
 import json, csv, io, math, datetime, calendar, zipfile
 
-IPC_RELEASE = "2026.12.01-r22"
+IPC_RELEASE = "2026.12.01-r23"
 PLAN_SOURCE = "IPC_Operational Plan 2027.pptx"
 PLAN_VERSION = "IPC-2027-source-2026-11-30"
 from html import escape
@@ -375,6 +375,9 @@ def render_operational_plan(connect,user,page=None):
     if not st.session_state.get("authenticated"):
         st.error("تسجيل الدخول مطلوب");return
     editor=user.get("role") in ("admin","head_employee")
+    # Employees may submit their own proposals only, not change approved shared records.
+    proposal_prefix="proposal:"+str(user.get("id"))+":"
+    can_propose=user.get("role")=="employee" and user.get("id") is not None
     conn=connect()
     try:
         conn.execute("CREATE TABLE IF NOT EXISTS ipc27_records (k TEXT PRIMARY KEY, payload TEXT NOT NULL, revision INTEGER NOT NULL DEFAULT 1)")
@@ -384,7 +387,8 @@ def render_operational_plan(connect,user,page=None):
     finally: conn.close()
     def get(k):return records.get(k,({},0))[0]
     def save(k,data):
-        if not editor or not st.session_state.get("authenticated"):
+        own_proposal=can_propose and k in {proposal_prefix+str(item[0])+":"+str(period) for item in KPIS for period in (1,2,3,4,"Y")}
+        if not st.session_state.get("authenticated") or not (editor or own_proposal):
             st.error("لا توجد صلاحية");return
         c=connect()
         try:
@@ -1193,6 +1197,42 @@ def render_operational_plan(connect,user,page=None):
         with r:
             ipc_bars([{"label":label,"value":v.get(field)} for label,field in (("التقديرية","estimate"),("المعتمدة","budget"),("الفعلية","spent"))],"تكلفة الإجراء المحدد","ر.س",["التقديرية","المعتمدة","الفعلية"])
         st.caption("المقارنة تتطلب قياساً مماثلاً قبل التدخل وبعده.")
+        if editor:
+            submitted=[]
+            for record_key,(draft,revision) in records.items():
+                parts=record_key.split(":")
+                if len(parts)==4 and parts[0]=="proposal" and parts[2]==str(k[0]) and parts[3]==str(p):
+                    submitted.append({"المقدم":draft.get("author",""),"السبب":draft.get("cause",""),"الإجراء المقترح":draft.get("action",""),"المسؤول المقترح":draft.get("owner",""),"الموعد":draft.get("due",""),"المورد":draft.get("resource_detail",""),"التكلفة التقديرية":draft.get("estimate"),"المرجع":draft.get("finance_ref",""),"تاريخ الإرسال":draft.get("submitted","")})
+            if submitted:
+                with st.expander("مقترحات الفريق للمراجعة",expanded=True):
+                    st.dataframe(submitted,hide_index=True,use_container_width=True)
+                    st.caption("راجع المقترح وأدخل الإجراء المتفق عليه في السجل أدناه.")
+        elif can_propose:
+            st.markdown("##### إضافة مقترح إجراء تصحيحي")
+            pk=proposal_prefix+str(k[0])+":"+str(p);pv=get(pk)
+            with st.form("ipc27_"+pk):
+                cause=st.text_area("السبب والفجوة",pv.get("cause",""))
+                action=st.text_area("الإجراء المقترح",pv.get("action",""))
+                owner=st.text_input("المسؤول المقترح",pv.get("owner",""))
+                due=st.text_input("الموعد YYYY-MM-DD",pv.get("due",""))
+                resource=st.text_input("الموارد والكمية",pv.get("resource_detail",""))
+                estimate=st.text_input("التكلفة التقديرية (ر.س)",str(pv["estimate"]) if pv.get("estimate") is not None else "")
+                reference=st.text_input("مرجع التقدير",pv.get("finance_ref",""))
+                if st.form_submit_button("حفظ وإرسال لرئيس القسم"):
+                    try:
+                        if not all(z.strip() for z in (cause,action,owner,due)):raise ValueError("أكمل السبب والإجراء والمسؤول والموعد")
+                        datetime.date.fromisoformat(due)
+                        e=parse_num(estimate)
+                        if e is not None and not reference.strip():raise ValueError("أدخل مرجع التكلفة التقديرية")
+                        save(pk,{"author":str(user.get("full_name","")),"cause":cause,"action":action,"owner":owner,"due":due,"resource_detail":resource,"estimate":e,"finance_ref":reference,"submitted":saudi_today().isoformat()})
+                    except ValueError as e:st.error(str(e))
+            if pv:st.success("مقترحك محفوظ لدى القسم للمراجعة.")
+            st.caption("المقترح منفصل عن السجل المعتمد؛ الاعتماد والصرف والإغلاق لرئيس القسم.")
+            st.download_button("تنزيل سجل الانحرافات CSV",csv_bytes(public_deviations()),"IPC2027-deviations-costs.csv","text/csv",use_container_width=True)
+            return
+        else:
+            st.info("عرض السجل فقط.")
+            return
         def numeric_text(name):return str(v[name]) if v.get(name) is not None else ""
         with st.form("ipc27_"+key):
             cause=st.text_area("تحليل السبب الجذري والفجوة",v.get("cause",""),disabled=not editor)
