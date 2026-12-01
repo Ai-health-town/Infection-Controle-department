@@ -3,7 +3,7 @@
 import streamlit as st
 import json, csv, io, math, datetime, calendar, zipfile
 
-IPC_RELEASE = "2026.12.01-r13"
+IPC_RELEASE = "2026.12.01-r14"
 PLAN_SOURCE = "IPC_Operational Plan 2027.pptx"
 PLAN_VERSION = "IPC-2027-source-2026-11-30"
 from html import escape
@@ -133,6 +133,58 @@ def csv_bytes(rows):
         w.writerow({k:("'"+v if isinstance(v,str) and v[:1] in ("=","+","-","@","\t","\r") else v) for k,v in row.items()})
     return s.getvalue().encode("utf-8-sig")
 
+# Native Vega-Lite charts: no external chart service or additional dependency.
+CHART_COLORS=["#137c80","#3976a3","#d69b38","#b84646","#8595a5","#6b62a4"]
+STATE_COLORS={"محقق":"#16866a","غير محقق":"#b84646","لا نتيجة":"#9aa9b6","مكتمل":"#16866a","جارٍ":"#3976a3","متعثر":"#d69b38","متأخر":"#b84646","لم يبدأ":"#b8c4ce","مستوفى":"#16866a","يحتاج استكمال":"#d69b38","غير مستحق":"#dce5ed","لم ترد نتيجة":"#d69b38","متوفر":"#16866a"}
+def ipc_chart(rows, spec):
+    if not rows:return
+    spec={"data":{"values":rows},"height":260,"background":"transparent","config":{"view":{"stroke":None},"axis":{"labelFontSize":11,"titleFontSize":12,"labelLimit":180,"gridColor":"#e2e9ef"},"legend":{"orient":"bottom","labelLimit":220}} ,**spec}
+    try:st.vega_lite_chart(spec=spec,use_container_width=True)
+    except Exception:st.caption("تعذر عرض الرسم في هذه الجلسة؛ البيانات متاحة في الجدول.")
+def ipc_bars(rows, title, unit="العدد", order=None):
+    vals=[r for r in rows if r.get("value") is not None]
+    st.markdown("##### "+title)
+    if not vals:st.caption("لا توجد بيانات رقمية موثقة للرسم.");return
+    enc={"y":{"field":"label","type":"nominal","title":None,"sort":order or "-x"},"x":{"field":"value","type":"quantitative","title":unit,"scale":{"zero":True}},"tooltip":[{"field":"label","type":"nominal","title":"البند"},{"field":"value","type":"quantitative","title":unit,"format":",.4~f"}]}
+    if any("series" in r for r in vals):
+        enc["color"]={"field":"series","type":"nominal","title":None,"scale":{"range":CHART_COLORS}}
+        enc["yOffset"]={"field":"series"}
+        enc["tooltip"].append({"field":"series","title":"النوع"})
+    else:enc["color"]={"value":CHART_COLORS[0]}
+    ipc_chart(vals,{"mark":{"type":"bar","cornerRadiusEnd":4},"height":max(140,min(440,36*len(set(r["label"] for r in vals)))),"encoding":enc})
+def ipc_trend(rows,title,unit="قيمة المؤشر",periods=None):
+    st.markdown("##### "+title)
+    if not any(r.get("value") is not None for r in rows):st.caption("لا توجد نتائج موثقة للرسم.");return
+    periods=periods or ["2026","Q1","Q2","Q3","Q4"]
+    # Nulls remain null: split series into contiguous segments to avoid implying missing observations.
+    vals=[];groups={}
+    for r in rows:groups.setdefault(r["series"],{})[r["period"]]=r.get("value")
+    for series,data in groups.items():
+        segment=0
+        for i,p in enumerate(periods):
+            value=data.get(p)
+            if value is None:segment+=1;continue
+            vals.append({"period":p,"order":i,"series":series,"segment":series+str(segment),"value":value})
+    colors={"المستهدف":"#137c80","النتيجة":"#3976a3","الوطني":"#d69b38","الأساس في الملف":"#8595a5","حد الهدف النصي":"#6b62a4"}
+    domain=list(groups)
+    base={"x":{"field":"period","type":"ordinal","sort":periods,"scale":{"domain":periods},"title":None},"y":{"field":"value","type":"quantitative","title":unit,"scale":{"zero":False}},"color":{"field":"series","type":"nominal","title":None,"scale":{"domain":domain,"range":[colors.get(v,CHART_COLORS[i%len(CHART_COLORS)]) for i,v in enumerate(domain)]}},"tooltip":[{"field":"period","title":"الفترة"},{"field":"series","title":"النوع"},{"field":"value","type":"quantitative","format":".4~f","title":unit}]}
+    ipc_chart(vals,{"encoding":base,"layer":[{"mark":{"type":"line","strokeWidth":2.5},"encoding":{"detail":{"field":"segment"},"order":{"field":"order","type":"quantitative"}}},{"mark":{"type":"point","filled":True,"size":65}}]})
+def ipc_matrix(rows,title,x_order,y_order=None):
+    st.markdown("##### "+title)
+    if not rows:st.caption("لا توجد بيانات.");return
+    states=list(dict.fromkeys(r["state"] for r in rows))
+    ipc_chart(rows,{"height":max(150,27*len(set(r["label"] for r in rows))),"mark":{"type":"rect","cornerRadius":3,"stroke":"#ffffff","strokeWidth":1},"encoding":{"x":{"field":"period","type":"ordinal","sort":x_order,"title":None},"y":{"field":"label","type":"nominal","sort":y_order or None,"title":None},"color":{"field":"state","type":"nominal","title":None,"scale":{"domain":states,"range":[STATE_COLORS.get(v,"#8595a5") for v in states]}},"tooltip":[{"field":"label","title":"البند"},{"field":"period","title":"الفترة"},{"field":"state","title":"الحالة"}]}})
+def ipc_flow(steps):
+    html='<div style="display:flex;gap:8px;align-items:stretch;flex-wrap:wrap;direction:rtl;margin:12px 0 20px">'
+    for i,(title,detail) in enumerate(steps):
+        if i:html+='<div style="align-self:center;color:#6c8897;font-size:22px" aria-hidden="true">←</div>'
+        html+='<div style="flex:1 1 130px;border:1px solid #dce6eb;background:#f0f6f7;border-radius:12px;padding:12px;min-width:120px"><div style="font-size:11px;color:#137c80">0'+str(i+1)+'</div><strong style="color:#153c4b">'+escape(title)+'</strong><div style="font-size:12px;color:#536b78;margin-top:6px">'+escape(detail)+'</div></div>'
+    st.markdown(html+'</div>',unsafe_allow_html=True)
+def ipc_donut(rows,title):
+    st.markdown("##### "+title)
+    vals=[r for r in rows if r.get("value",0)>0]
+    if not vals:st.caption("لا توجد حالات مسجلة.");return
+    ipc_chart(vals,{"height":210,"mark":{"type":"arc","innerRadius":62,"outerRadius":95,"stroke":"white","strokeWidth":2},"encoding":{"theta":{"field":"value","type":"quantitative"},"color":{"field":"label","type":"nominal","title":None,"scale":{"domain":[r["label"] for r in vals],"range":[STATE_COLORS.get(r["label"],CHART_COLORS[i%len(CHART_COLORS)]) for i,r in enumerate(vals)]}},"tooltip":[{"field":"label","title":"الحالة"},{"field":"value","type":"quantitative","title":"العدد"}]}})
 def render_operational_plan(connect,user):
     if not st.session_state.get("authenticated"):
         st.error("تسجيل الدخول مطلوب");return
@@ -199,6 +251,14 @@ def render_operational_plan(connect,user):
         return result(k,range(q*3-2,q*3+1),f"Q{q}")
     def annual(k):return result(k,range(1,13),"Y")
     def final(k):return PLAN_VALUES[k[0]][2]
+    def trend_rows(k):
+        x=cfg(k); rows=[{"period":"2026","series":"الأساس في الملف","value":x["b"]}]
+        for q in range(1,5):
+            p=f"Q{q}"
+            rows.extend([{"period":p,"series":"المستهدف","value":qtargets(x,direction(k))[q-1]},{"period":p,"series":"النتيجة","value":quarter(k,q)}])
+            if comparable_period(k):rows.append({"period":p,"series":"الوطني","value":x["n"]})
+        rows.append({"period":"Q4","series":"حد الهدف النصي","value":x["plan_goal"]})
+        return rows
     def goal_status(k,a,t):
         if a is None or t is None:return "لا نتيجة قابلة للتقييم"
         return "محقق" if (a>=t if direction(k)=="up" else a<=t) else "غير محقق"
@@ -297,6 +357,17 @@ def render_operational_plan(connect,user):
         documented=sum(ready_for_approval(k) for k in KPIS)
         for c,l,v in zip(cols,["جاهزية التوثيق والرفع","مستهدفات من الملف","معالم مكتملة","تغطية القياس"],[f"{documented}/7",f"{ready}/7",f"{done}/56",f"{measured}/7"]):c.metric(l,v)
         st.caption("7 أهداف استراتيجية · 7 أهداف تشغيلية · 7 مؤشرات من الملف الرئيسي · 14 مبادرة مساندة مقترحة و56 معلماً")
+        st.subheader("لوحة التحليل البصري")
+        ipc_flow([("الأهداف","SO / OO"),("المستهدفات","7 مؤشرات"),("التنفيذ","14 مبادرة مقترحة"),("القياس","نتائج موثقة"),("التصحيح","الانحراف والتكلفة"),("التحقق","الأثر والتقرير")])
+        chart_k=st.selectbox("عرض مسار المؤشر",KPIS,format_func=lambda k:f"{k[0]} · {k[4]}",key="ipc27_dash_chart_k")
+        ipc_trend(trend_rows(chart_k),"المسار الربعي من الملف الرئيسي مقابل النتائج",cfg(chart_k).get("unit","قيمة المؤشر"))
+        st.caption("الأساس نقطة مستقلة من ملف 2027. لا تظهر نتائج فعلية قبل إدخالها؛ الوطني والحد النصي مراجع للمقارنة وليسا نتيجة أداء.")
+        l,r=st.columns(2)
+        with l:
+            ipc_donut([{"label":"محقق","value":sum(status(k,q).startswith("🟢") for k in KPIS)},{"label":"غير محقق","value":gaps},{"label":"لا نتيجة","value":7-measured}],"حالة المؤشرات في الربع")
+        with r:
+            ipc_donut([{"label":state,"value":sum(v.get("status","لم يبدأ")==state for _,_,v in ms)} for state in ("مكتمل","جارٍ","متعثر","لم يبدأ")],"حالة المعالم التنفيذية")
+        ipc_bars([{"label":k[4],"value":achieved(cfg(k).get("b"),qtargets(cfg(k),direction(k))[q-1],quarter(k,q),direction(k))} for k in KPIS],"نسبة تحقيق المستهدف لكل مؤشر","%")
         st.subheader("المستهدفات السنوية والربعية | الملف الرئيسي")
         st.dataframe([{"المؤشر":k[4],"الأساس 2026":PLAN_VALUES[k[0]][0],"الوطني":PLAN_VALUES[k[0]][1],"مستهدف 2027":PLAN_VALUES[k[0]][2],"Q1":PLAN_VALUES[k[0]][3][0],"Q2":PLAN_VALUES[k[0]][3][1],"Q3":PLAN_VALUES[k[0]][3][2],"Q4":PLAN_VALUES[k[0]][3][3],"النتيجة السنوية":annual(k)} for k in KPIS],hide_index=True,use_container_width=True)
         st.caption("المستهدفات كما وردت في جدول الملف؛ بيانات الأداء الفعلية لا تُستبدل بالأساس، والفروق مع الأهداف النصية موثقة في صفحة المؤشرات.")
@@ -380,6 +451,7 @@ def render_operational_plan(connect,user):
                 due=datetime.date(2027,i*3,calendar.monthrange(2027,i*3)[1])
                 row[f"Q{i}"]="✅ مكتمل" if state=="مكتمل" else ("🔴 متأخر" if due<today else ("🟠 متعثر" if state=="متعثر" else ("🔵 جارٍ" if state=="جارٍ" else "⚪ لم يبدأ")))
             progress.append(row)
+        ipc_matrix([{"label":p["المبادرة"],"period":f"Q{i}","state":p[f"Q{i}"].split(" ",1)[-1]} for p in progress for i in range(1,5)],"خريطة حرارية لإنجاز المبادرات",["Q1","Q2","Q3","Q4"],[p["المبادرة"] for p in progress])
         st.dataframe(progress,use_container_width=True,hide_index=True)
         st.subheader("اكتمال الرصد الشهري | 84 خانة قياس")
         coverage=[]
@@ -391,6 +463,7 @@ def render_operational_plan(connect,user):
                 row[str(m)]=fmt(a) if a is not None else ("— لم ترد نتيجة" if due<today else "غير مستحق بعد")
             coverage.append(row)
         st.caption("الاستحقاق هنا نهاية الشهر لأغراض المتابعة الداخلية، وليس موعد الإبلاغ التنظيمي. قد تختلف دورية المؤشر حسب بطاقته.")
+        ipc_matrix([{"label":k[4],"period":str(m),"state":"متوفر" if result(k,[m],str(m)) is not None else "لم ترد نتيجة" if saudi_today()>datetime.date(2027,m,calendar.monthrange(2027,m)[1]) else "غير مستحق"} for k in KPIS for m in range(1,13)],"خريطة تغطية الرصد الشهري",[str(m) for m in range(1,13)],[k[4] for k in KPIS])
         st.dataframe(coverage,use_container_width=True,hide_index=True)
     elif page=="الأهداف والمبادرات":
         st.subheader("خريطة الأهداف الاستراتيجية والتشغيلية")
@@ -405,11 +478,16 @@ def render_operational_plan(connect,user):
                 st.write(g[5])
                 st.write("المبادرات المقترحة: "+"، ".join(p[0]+" "+p[2] for p in PROJECTS if p[1]==g[0]))
         st.caption("المساران OO-08 وOO-09 رموز داخلية تاريخية للمبادرات المساندة؛ لا يعدان هدفين من الملف الرئيسي ولا يدخلان في نموذج الرفع.")
+        map_goal=st.selectbox("عرض الارتباط الاستراتيجي والتشغيلي",GOALS,format_func=lambda g:g[0]+" · "+g[2],key="ipc27_goal_diagram")
+        i=GOALS.index(map_goal)
+        ipc_flow([(STRATEGIC[i][0],STRATEGIC[i][3]),(map_goal[0],map_goal[2]),("المؤشر",map_goal[4]),("المبادرات","، ".join(p[0] for p in PROJECTS if p[1]==map_goal[0]))])
+        ipc_bars([{"label":p[0],"value":25*sum(get(f"milestone:{p[0]}:{q}").get("status")=="مكتمل" for q in range(1,5))} for p in PROJECTS],"نسبة المعالم المكتملة لكل مبادرة","%",[p[0] for p in PROJECTS])
         st.subheader("محفظة التنفيذ المقترحة | 14 مبادرة و56 معلماً")
         p=st.selectbox("المبادرة",PROJECTS,format_func=lambda p:p[0]+" | "+p[2])
         st.write(f"{p[1]} · {p[4]} · المالك: {p[3]} · يناير–ديسمبر 2027")
         st.info(f"مقياس داخلي مقترح (غير رسمي): {p[6]} — {p[7]}")
         st.write("الموارد: "+p[8])
+        ipc_flow([(f"Q{q}",p[5][q-1]+" · "+get(f"milestone:{p[0]}:{q}").get("status","لم يبدأ")) for q in range(1,5)])
         for q in range(1,5):
             v=get(f"milestone:{p[0]}:{q}")
             due=datetime.date(2027,q*3,calendar.monthrange(2027,q*3)[1])
@@ -475,6 +553,7 @@ def render_operational_plan(connect,user):
         c=st.columns(4)
         c[0].metric("خط الأساس في الملف",fmt(b));c[1].metric("الوطني في الملف",fmt(n));c[2].metric("السنوي في الجدول",fmt(fin));c[3].metric("حد الهدف في الشريحة 2",fmt(goal))
         st.write("خلية المحسوب (15%) كما وردت: "+printed)
+        ipc_trend(trend_rows(k),"المستهدفات السنوية والربعية للمؤشر",y.get("unit","قيمة المؤشر"))
         st.dataframe([{"الربع":f"Q{i}","المستهدف من الملف":v} for i,v in enumerate(qs,1)],hide_index=True,use_container_width=True)
         if fin!=goal:st.warning("فرق بين جدول المستهدفات وشريحة الأهداف. متابعة الجدول تستخدم القيمة "+fmt(fin)+"، والهدف النصي يبقى "+fmt(goal)+". يلزم توثيق المراجعة قبل الرفع.")
         if k[0]==58:st.warning("خلية المحسوب في المصدر تظهر «0. 5»؛ لم تُفسر أو تُصحح تلقائياً.")
@@ -616,8 +695,9 @@ def render_operational_plan(connect,user):
             compliance="يلزم حد الفترة" if not comparable_period(k) else "غير منطبق" if "QFR" not in k[2] and "SOF" not in k[2] else ("—" if None in (a,n) else ("ملتزم" if (a>=n if direction(k)=="up" else a<=n) else "غير ملتزم"))
             data.append({"الفترة":f"Q{q}","المستهدف":t,"النتيجة":a,"التحقيق %":achieved(x.get("b"),t,a,direction(k)),"الالتزام الوطني":compliance})
         st.dataframe(data,hide_index=True,use_container_width=True)
-        if any(row["المستهدف"] is not None or row["النتيجة"] is not None for row in data):
-            st.line_chart([{"الفترة":row["الفترة"],"المستهدف":row["المستهدف"],"النتيجة":row["النتيجة"]} for row in data],x="الفترة",y=["المستهدف","النتيجة"])
+        ipc_trend(trend_rows(k),"الأداء الربعي مقابل المسار المستهدف",x.get("unit","قيمة المؤشر"))
+        ipc_trend([{"period":str(m),"series":"النتيجة","value":result(k,[m],str(m))} for m in range(1,13)],"الاتجاه الشهري للنتائج الموثقة",x.get("unit","قيمة المؤشر"),[str(m) for m in range(1,13)])
+        ipc_bars([{"label":row["الفترة"],"value":row["التحقيق %"]} for row in data],"تحقيق المستهدف الربعي","%",["Q1","Q2","Q3","Q4"])
         annual_actual=annual(k);annual_target=final(k)
         c=st.columns(3)
         c[0].metric("نتيجة السنة الكاملة",fmt(annual_actual))
@@ -655,6 +735,7 @@ def render_operational_plan(connect,user):
             v=get("icra:"+rid);score=v["p"]*v["i"]*v["w"] if v.get("applicable") and all(z in v for z in ("p","i","w")) else None
             icra.append({"الرمز":rid,"المجال":title,"الارتباط":goal,"الدرجة":score,"الحالة":"مقيّم" if score is not None else "غير منطبق" if v and not v.get("applicable") else "لم يقيّم","مصدر المراجعة":v.get("source",""),"التدخل":v.get("intervention",""),"المالك":v.get("owner",""),"الموعد":v.get("due",""),"طريقة التقييم":v.get("eval","")})
         icra.sort(key=lambda v:v["الدرجة"] if v["الدرجة"] is not None else -1,reverse=True)
+        ipc_bars([{"label":row["الرمز"],"value":row["الدرجة"]} for row in icra],"ترتيب أولويات ICRA بعد التقييم","درجة الخطر (من 125)")
         st.dataframe(icra,hide_index=True,use_container_width=True)
         st.download_button("تنزيل تقييم المخاطر السنوي ICRA",csv_bytes(icra),"IPC2027-ICRA.csv","text/csv")
         st.subheader("خطة التدريب المبنية على الاحتياج والكفاءة")
@@ -686,6 +767,8 @@ def render_operational_plan(connect,user):
             for j in range(1,5):
                 x=get(f"training:{pid}:{j}");p=x.get("planned");t=x.get("trained");a=x.get("assessed");c=x.get("passed")
                 training.append({"البرنامج":title,"الربع":j,"المستهدفون":p,"المدربون":t,"المقيمون":a,"المجتازون":c,"تغطية التدريب %":100*t/p if p and t is not None else None,"اجتياز الكفاءة %":100*c/a if a and c is not None else None,"الفئة":x.get("audience",""),"الاحتياج":x.get("need",""),"التقييم والمالك":x.get("method",""),"الدليل":x.get("evidence","")})
+        ipc_bars([{"label":label,"value":get(f"training:{prog[0]}:{q}").get(field)} for label,field in [("المستهدفون","planned"),("المدربون","trained"),("المقيمون","assessed"),("المجتازون","passed")]],"مراحل التدريب والكفاءة للمسار والربع المختارين","عدد المشاركين",["المستهدفون","المدربون","المقيمون","المجتازون"])
+        ipc_trend([{"period":f"Q{r['الربع']}","series":metric,"value":r[metric]} for r in training if r["البرنامج"]==prog[1] for metric in ("تغطية التدريب %","اجتياز الكفاءة %")],"التغطية والكفاءة عبر الأرباع","%",["Q1","Q2","Q3","Q4"])
         st.dataframe(training,hide_index=True,use_container_width=True)
         st.download_button("تنزيل الخطة التدريبية ومؤشرات الكفاءة",csv_bytes(training),"IPC2027-training.csv","text/csv")
         st.caption("إتمام التدريب لا يساوي الحصول على رخصة BICSL؛ يُحسب مؤشر الرخصة من الأعداد المعتمدة في المصدر الرسمي، ولا تضاف هذه المقاييس إلى نموذج رفع المؤشرات السبعة.")
@@ -718,11 +801,22 @@ def render_operational_plan(connect,user):
                 v=get(f"support:{sid}:{j}");N=v.get("n");D=v.get("d")
                 value=(100*N/D if den and D else N if not den else None) if v.get("state")=="نتيجة موثقة" and N is not None else None
                 supp_rows.append({"المؤشر الداخلي":title,"الربع":j,"النتيجة %":value,"الحالة":v.get("state","غير متوفرة"),"المصدر":src,"مرجع التحقق":v.get("source","")})
+        ipc_trend([{"period":f"Q{r['الربع']}","series":"النتيجة","value":r["النتيجة %"]} for r in supp_rows if r["المؤشر الداخلي"]==item[1]],"اتجاه مؤشر البرنامج المساند","%",["Q1","Q2","Q3","Q4"])
         st.dataframe(supp_rows,hide_index=True,use_container_width=True)
         st.download_button("تنزيل مؤشرات البرامج المساندة",csv_bytes(supp_rows),"IPC2027-support-programs.csv","text/csv")
         st.caption("صفر بلاغات لا يعني امتثالاً 100%؛ يُرجع إلى آلية التحقق المعتمدة، وكذلك عند اكتشاف تفشيات غير مبلغ عنها. مؤشرات GDIPC 2025 ليست بدائل عن بطاقة QFR-36.")
     elif page=="المخاطر والتصحيح":
         st.subheader("سجل المخاطر | احتمال × أثر")
+        riskplot=[]
+        for rid,project,title,prob,impact,mitigation,owner in RISKS:
+            v=get("risk:"+rid)
+            if v and not v.get("closed"):
+                riskplot.append({"label":rid,"prob":v.get("prob",prob),"impact":v.get("impact",impact),"score":v.get("prob",prob)*v.get("impact",impact),"title":title})
+        st.markdown("##### مصفوفة المخاطر 5 × 5")
+        cells=[{"prob":p,"impact":i,"score":p*i,"level":"مرتفع" if p*i>=15 else "متوسط" if p*i>=8 else "منخفض","count":sum(r["prob"]==p and r["impact"]==i for r in riskplot)} for p in range(1,6) for i in range(1,6)]
+        ipc_chart(cells,{"height":260,"encoding":{"x":{"field":"prob","type":"ordinal","title":"الاحتمالية","sort":[1,2,3,4,5]},"y":{"field":"impact","type":"ordinal","title":"الأثر","sort":[5,4,3,2,1]},"tooltip":[{"field":"score","title":"درجة الخطر"},{"field":"count","title":"عدد المخاطر المقيمة المفتوحة"}]},"layer":[{"mark":{"type":"rect","stroke":"white","strokeWidth":2},"encoding":{"color":{"field":"level","type":"nominal","title":None,"scale":{"domain":["منخفض","متوسط","مرتفع"],"range":["#d5eee3","#f8e5b8","#f2c9c9"]}}}},{"mark":{"type":"text","fontSize":14,"fontWeight":"bold","color":"#263b49"},"encoding":{"text":{"field":"count","type":"quantitative"}}}]})
+        st.caption("الأرقام عدد المخاطر المفتوحة التي تم حفظ تقييمها؛ الألوان حدود التصنيف وفق نموذج الخطة. التقديرات الافتراضية غير المحفوظة لا تدخل في الرسم.")
+        ipc_bars([{"label":r["label"],"value":r["score"]} for r in riskplot],"درجات المخاطر المفتوحة المقيمة","من 25")
         for rid,project,title,prob,impact,mitigation,owner in RISKS:
             v=get("risk:"+rid);score=v.get("prob",prob)*v.get("impact",impact)
             with st.expander(f"{rid} | {title} | {score}/25"):
@@ -755,6 +849,19 @@ def render_operational_plan(connect,user):
         over=[r["فرق التكلفة (فعلي − معتمد)"] for r in dev if r["فرق التكلفة (فعلي − معتمد)"] is not None and r["فرق التكلفة (فعلي − معتمد)"]>0]
         finance[3].metric("تجاوزات مثبتة",fmt(sum(over))+" ر.س" if over else "لا تجاوز موثق")
         st.caption("الإجماليات تخص التكاليف الإضافية فقط ولا تضاف تلقائياً إلى ميزانية المبادرات. إذا كان التدخل ممولاً ضمن مبادرة قائمة سجّل مرجعها ولا تكرر المبلغ. الفراغ يعني غير محدد؛ الصفر يعني دون تكلفة إضافية موثقة.")
+        ipc_flow([("رصد الانحراف","مستهدف / التزام / تراجع"),("تحليل السبب","RCA"),("الإجراء","المالك والموعد"),("الموارد","التقدير والاعتماد والصرف"),("التحقق","إعادة القياس"),("الإغلاق","دليل الأثر")])
+        l,r=st.columns(2)
+        with l:
+            ipc_donut([{"label":"تعافٍ موثق","value":len(dev)-len(pending)},{"label":"متأخر","value":sum(z["متأخر"]=="نعم" for z in pending)},{"label":"تحتاج متابعة","value":sum(z["متأخر"]!="نعم" for z in pending)}],"حالات التصحيح")
+        with r:
+            ipc_bars([{"label":p,"value":sum(z["الفترة"]==p for z in pending)} for p in ("Q1","Q2","Q3","Q4","السنة")],"الحالات المفتوحة حسب الفترة","عدد الحالات",["Q1","Q2","Q3","Q4","السنة"])
+        cost_rows=[]
+        for k0 in KPIS:
+            for label,field in [("التقديري","التقديري الإضافي (ر.س)"),("المعتمد","المعتمد الإضافي (ر.س)"),("الفعلي","الفعلي الإضافي (ر.س)")]:
+                vals=[z[field] for z in dev if z["_id"]==k0[0] and z[field] is not None]
+                if vals:cost_rows.append({"label":k0[4],"series":label,"value":sum(vals)})
+        ipc_bars(cost_rows,"تكاليف التصحيح الإضافية حسب المؤشر","ر.س")
+        st.caption("مبالغ التكاليف المسجلة فقط؛ مجموع تقديرات جزئية وليس ميزانية نهائية.")
         filter_mode=st.selectbox("عرض الحالات",["تحتاج متابعة","جميع الحالات","متأخرة","تعافٍ موثق"],key="ipc27_dev_filter")
         selected=dev if filter_mode=="جميع الحالات" else [r for r in pending if r["متأخر"]=="نعم"] if filter_mode=="متأخرة" else [r for r in dev if r["استعادة الأداء"]=="متحقق بعد التحقق"] if filter_mode=="تعافٍ موثق" else pending
         if selected:
@@ -838,6 +945,9 @@ def render_operational_plan(connect,user):
         costs=[get("resource:"+p[0]).get("cost") for p in PROJECTS]
         st.metric("مجموع التقديرات المدخلة (ر.س)",fmt(sum(x for x in costs if x is not None)) if any(x is not None for x in costs) else "غير محدد")
         st.caption(f"التكاليف غير المحددة: {sum(x is None for x in costs)}؛ الإجمالي ليس ميزانية معتمدة.")
+        ipc_bars([{"label":p[0],"value":get("resource:"+p[0]).get("cost")} for p in PROJECTS],"التكلفة التقديرية المسجلة حسب المبادرة","ر.س")
+        st.caption("تكاليف المبادرات مستقلة عن تكلفة الإجراءات التصحيحية الإضافية.")
+        ipc_donut([{"label":"متوفر","value":sum(v is not None for v in costs)},{"label":"لا نتيجة","value":sum(v is None for v in costs)}],"تغطية تقديرات التكلفة")
         st.subheader("بوابة الجاهزية والاعتماد")
         checks=readiness_checks()
         reviews=get("readiness:review")
@@ -855,6 +965,8 @@ def render_operational_plan(connect,user):
         ready=all(ok for _,ok in checks)
         passed=sum(bool(ok) for _,ok in checks)
         st.progress(passed/len(checks),text=f"جاهزية اللجنة التنفيذية: {passed}/{len(checks)}")
+        ipc_matrix([{"label":label,"period":"الجاهزية","state":"مستوفى" if ok else "يحتاج استكمال"} for label,ok in checks],"خريطة متطلبات الاعتماد",["الجاهزية"])
+        ipc_flow([("استكمال الخطة","المؤشرات والموارد"),("مراجعة داخلية","التحقق من الجاهزية"),("اللجنة التنفيذية","التوصية"),("المجلس التأسيسي","الاعتماد الخارجي"),("الرفع","النموذج المعتمد")])
         st.dataframe([{"متطلب نموذج تطوير الخطة":label,"الحالة":"مستوفى" if ok else "يحتاج استكمال"} for label,ok in checks],hide_index=True,use_container_width=True)
         st.write("حكم الجاهزية: "+("جاهزة للعرض على اللجنة التنفيذية" if ready else "تحتاج استكمالاً"))
         a=get("approval")
@@ -915,6 +1027,7 @@ def render_operational_plan(connect,user):
             due_period=saudi_today()>datetime.date(2027,month,calendar.monthrange(2027,month)[1])
             status_text="غير مستحق بعد" if not due_period and actual is None else "لم ترد نتيجة / تحقق من الدورية" if actual is None else "نتيجة بلا مستهدف شهري موثق" if t is None else "غير قابل للتقييم" if gap is None else "فجوة" if gap else "محقق"
             committee.append({"الرمز":k[1],"المؤشر":k[3],"الشهر":month,"النتيجة":actual,"مستهدف الشهر الموثق":t,"مستهدف الربع للمقارنة فقط":qtargets(x,d)[(month-1)//3],"الفجوة الشهرية":gap,"التحسن عن الشهر السابق":improvement,"المعيار المقارن 2026":peer.get("p12") if peer.get("direction")==d else None,"الحالة":status_text,"الأسباب":rv.get("reason",""),"الإجراء والمتابعة":rv.get("action",""),"المالك":rv.get("owner",""),"الموعد":rv.get("due","")})
+        ipc_donut([{"label":"محقق","value":sum(r["الحالة"]=="محقق" for r in committee)},{"label":"غير محقق","value":sum(r["الحالة"]=="فجوة" for r in committee)},{"label":"لا نتيجة","value":sum(r["النتيجة"] is None for r in committee)},{"label":"بلا تقييم مستهدف","value":sum(r["النتيجة"] is not None and r["الحالة"] not in ("محقق","فجوة") for r in committee)}],"ملخص حالة المؤشرات للشهر المختار")
         st.dataframe(committee,hide_index=True,use_container_width=True)
         st.download_button("تنزيل تقرير القسم الشهري للجنة التنفيذية CSV",csv_bytes(committee),f"IPC2027-committee-{month:02d}.csv","text/csv",use_container_width=True)
         st.divider()
