@@ -3,7 +3,7 @@
 import streamlit as st
 import json, csv, io, math, datetime, calendar, zipfile
 
-IPC_RELEASE = "2026.11.30-r12"
+IPC_RELEASE = "2026.12.01-r13"
 PLAN_SOURCE = "IPC_Operational Plan 2027.pptx"
 PLAN_VERSION = "IPC-2027-source-2026-11-30"
 from html import escape
@@ -217,6 +217,48 @@ def render_operational_plan(connect,user):
         if a is None:return "⚪ لا بيانات"
         if t is None:return "⚪ دون مستهدف"
         return "🟢 محقق" if (a>=t if direction(k)=="up" else a<=t) else "🔴 فجوة"
+    def deviation_rows():
+        rows=[]
+        for k in KPIS:
+            x=cfg(k);d=direction(k);sign=1 if d=="up" else -1
+            for p in (1,2,3,4,"Y"):
+                yearly=p=="Y";t=final(k) if yearly else qtargets(x,d)[p-1]
+                a=annual(k) if yearly else quarter(k,p)
+                prev=quarter(k,p-1) if not yearly and p>1 else None
+                n=x.get("n");g=x["plan_goal"] if yearly else None
+                regulatory=("QFR" in k[2] or "SOF" in k[2])
+                applicable=regulatory and (yearly or comparable_period(k))
+                gap=max(0,sign*(t-a)) if a is not None and t is not None else None
+                national_gap=max(0,sign*(n-a)) if applicable and a is not None and n is not None else None
+                narrative_gap=max(0,sign*(g-a)) if g is not None and a is not None else None
+                reasons=[]
+                if gap is not None and gap>1e-10:reasons.append("عدم بلوغ المستهدف")
+                if national_gap is not None and national_gap>1e-10:reasons.append("عدم الالتزام الوطني")
+                if narrative_gap is not None and narrative_gap>1e-10:reasons.append("عدم بلوغ نص الهدف السنوي")
+                if a is not None and prev is not None and sign*(a-prev)<-1e-10:reasons.append("تراجع عن الربع السابق")
+                endm=12 if yearly else p*3
+                end=datetime.date(2027,endm,calendar.monthrange(2027,endm)[1])
+                key=f"car:{k[0]}:{p}";v=get(key)
+                if a is None and saudi_today()>end:reasons.append("نتيجة غير متاحة؛ تحقق من دورية القياس")
+                state=v.get("status","غير مسجل")
+                follow=v.get("follow_value")
+                ft=v.get("follow_target")
+                fn=v.get("follow_national")
+                fg=v.get("follow_goal")
+                recovery=None
+                if follow is not None and ft is not None and v.get("follow_source") and v.get("follow_date"):
+                    recovery=sign*(follow-ft)>=-1e-10 and (fn is None or sign*(follow-fn)>=-1e-10) and (fg is None or sign*(follow-fg)>=-1e-10)
+                    if "تراجع عن الربع السابق" in reasons and a is not None:recovery=recovery and sign*(follow-a)>1e-10
+                recovered=state=="مغلق" and recovery is True
+                overdue=False
+                if v.get("due") and not recovered:
+                    try:overdue=datetime.date.fromisoformat(v["due"])<saudi_today()
+                    except ValueError:pass
+                if reasons or v:
+                    rows.append({"_key":key,"_id":k[0],"_period":p,"المؤشر":k[4],"الرمز":k[1],"الفترة":"السنة" if yearly else f"Q{p}","النتيجة":a,"المستهدف":t,"الفجوة":round(gap,6) if gap is not None else None,"التحقيق %":achieved(x.get("b"),t,a,d),"الالتزام الوطني":"غير منطبق" if not regulatory else "غير قابل للتقييم" if national_gap is None else "غير ملتزم" if national_gap>1e-10 else "ملتزم","الحد النصي":g,"سبب التنبيه":"؛ ".join(reasons) or "متابعة مسجلة","المسبب":v.get("cause",""),"الإجراء":v.get("action",""),"المالك":v.get("owner",""),"الموعد":v.get("due",""),"الحالة":state,"استعادة الأداء":"متحقق بعد التحقق" if recovered else "لم يثبت التعافي","متأخر":"نعم" if overdue else "لا","المبادرة":v.get("project",""),"نوع المورد":v.get("resource_type",""),"الكمية والوصف":v.get("resource_detail",""),"التمويل":v.get("funding",""),"التقديري الإضافي (ر.س)":v.get("estimate"),"المعتمد الإضافي (ر.س)":v.get("budget"),"الفعلي الإضافي (ر.س)":v.get("spent"),"فرق التكلفة (فعلي − معتمد)":round(v["spent"]-v["budget"],2) if v.get("spent") is not None and v.get("budget") is not None else None,"مرجع التكلفة":v.get("finance_ref",""),"نتيجة التحقق اللاحق":follow,"مستهدف التحقق":ft,"الوطني للتحقق":fn,"الهدف النصي للتحقق":fg,"تاريخ التحقق":v.get("follow_date",""),"مرجع التحقق":v.get("follow_source",""),"دليل الإنجاز":v.get("evidence","")})
+        return rows
+    def public_deviations():
+        return [{k:v for k,v in row.items() if not k.startswith("_")} for row in deviation_rows()]
     def readiness_checks():
         reviews=get("readiness:review")
         if reviews.get("source_version")!=PLAN_VERSION:reviews={}
@@ -238,8 +280,8 @@ def render_operational_plan(connect,user):
     if not editor:st.caption("صلاحية استعراض؛ التعديل لرئيس القسم أو المدير")
     st.caption("إصدار المنصة: "+IPC_RELEASE+" | المرجع الرئيسي: "+PLAN_SOURCE)
     st.caption("البيانات مجمعة فقط. لا تدخل أسماء مرضى أو أرقام ملفات أو معلومات تعريفية. لا تُغني هذه اللوحة عن قنوات الإبلاغ الرسمية.")
-    pages=["القيادة","الأهداف والمبادرات","المستهدفات","الرصد والأداء","البرنامج الوقائي","المخاطر والتصحيح","الموارد والاعتماد","التقارير والمراجع"]
-    names={"القيادة":"01 · القيادة التنفيذية","الأهداف والمبادرات":"02 · الأهداف والتنفيذ","المستهدفات":"03 · المؤشرات والمستهدفات","الرصد والأداء":"04 · الترصد والأداء","البرنامج الوقائي":"05 · البرنامج الوقائي والتدريب","المخاطر والتصحيح":"06 · المخاطر والتحسين","الموارد والاعتماد":"07 · الجاهزية والاعتماد","التقارير والمراجع":"08 · مركز التقارير"}
+    pages=["القيادة","الأهداف والمبادرات","المستهدفات","الرصد والأداء","البرنامج الوقائي","المخاطر والتصحيح","الانحرافات والتكلفة","الموارد والاعتماد","التقارير والمراجع"]
+    names={"القيادة":"01 · القيادة التنفيذية","الأهداف والمبادرات":"02 · الأهداف والتنفيذ","المستهدفات":"03 · المؤشرات والمستهدفات","الرصد والأداء":"04 · الترصد والأداء","البرنامج الوقائي":"05 · البرنامج الوقائي والتدريب","المخاطر والتصحيح":"06 · سجل المخاطر","الانحرافات والتكلفة":"07 · الانحرافات والتكلفة","الموارد والاعتماد":"08 · الجاهزية والاعتماد","التقارير والمراجع":"09 · مركز التقارير"}
     with st.sidebar:
         st.markdown("#### مسار الخطة التشغيلية")
         page=st.radio("أقسام الخطة التشغيلية",pages,format_func=lambda p:names[p],key="ipc27_page",label_visibility="collapsed")
@@ -280,6 +322,7 @@ def render_operational_plan(connect,user):
             rows.append({"المؤشر":f"{k[0]} · {k[4]}","اتجاه":"↑" if direction(k)=="up" else "↓" if direction(k)=="down" else "غير مؤكد","الأساس":fmt(x.get("b")),"المستهدف":fmt(t),"النتيجة":fmt(a),"التحقيق":fmt(ac),"الحالة":status(k,q)})
         st.dataframe(rows,use_container_width=True,hide_index=True)
         st.subheader("المؤشرات التي تحتاج تدخلاً")
+        st.caption("انتقل إلى صفحة الانحرافات والتكلفة لتوثيق الأسباب والإجراءات والموارد والتحقق من الأثر.")
         for k in KPIS:
             if status(k,q).startswith("🔴"):st.warning(f"{k[4]}: فجوة مستهدف — راجع خطة التصحيح ومسبب الانحراف")
         overdue=[(p,q) for p,q,v in ms if v.get("status")!="مكتمل" and datetime.date(2027,q*3,calendar.monthrange(2027,q*3)[1])<datetime.date.today()]
@@ -692,24 +735,94 @@ def render_operational_plan(connect,user):
                     if st.form_submit_button("حفظ تقييم الخطر",disabled=not editor):
                         if closed and not ev.strip():st.error("دليل الإغلاق مطلوب")
                         else:save("risk:"+rid,{"prob":a,"impact":b,"closed":closed,"evidence":ev})
-        st.subheader("الإجراءات التصحيحية | لكل مؤشر وربع")
-        k=st.selectbox("المؤشر المتأثر",KPIS,format_func=lambda k:k[4],key="ipc27_cark")
-        q=st.selectbox("الربع",[1,2,3,4],key="ipc27_carq")
-        key=f"car:{k[0]}:{q}";v=get(key);st.write(status(k,q))
+        st.caption("تُدار الإجراءات التصحيحية ومتابعة التكلفة في صفحة الانحرافات والتكلفة، باستخدام نفس السجلات السابقة.")
+    elif page=="الانحرافات والتكلفة":
+        st.subheader("متابعة الانحرافات والإجراءات التصحيحية والتكلفة")
+        st.caption("IPC Operational Plan 2027: المستهدفات من الملف الرئيسي. نموذج الخطة التشغيلية، الشرائح 29–32: الفجوة، السبب، الإجراء، المالك، الموعد، الموارد والتكلفة. جميع تكاليف هذه الصفحة إضافية للتصحيح فقط وليست تكلفة العدوى السريرية.")
+        dev=deviation_rows()
+        pending=[r for r in dev if r["استعادة الأداء"]!="متحقق بعد التحقق"]
+        c=st.columns(4)
+        c[0].metric("حالات تحتاج متابعة",len(pending))
+        c[1].metric("متأخرة",sum(r["متأخر"]=="نعم" for r in pending))
+        c[2].metric("تعافٍ موثق",len(dev)-len(pending))
+        c[3].metric("دون خطة مسجلة",sum(not r["الإجراء"] for r in pending))
+        st.caption("لا تُصنف الفترة المستقبلية كفشل. غياب النتيجة بعد نهاية الفترة تنبيه للتحقق من الدورية، لا نتيجة صفرية. التنبيهات التاريخية تبقى في السجل بعد التعافي.")
+        finance=st.columns(4)
+        for col,label,field in zip(finance[:3],["التقديري الإضافي","المعتمد الإضافي","الفعلي الإضافي"],["التقديري الإضافي (ر.س)","المعتمد الإضافي (ر.س)","الفعلي الإضافي (ر.س)"]):
+            vals=[r[field] for r in dev if r[field] is not None]
+            col.metric(label,fmt(sum(vals))+" ر.س" if vals else "غير محدد")
+            col.caption(f"موثق {len(vals)}/{len(dev)} حالة")
+        over=[r["فرق التكلفة (فعلي − معتمد)"] for r in dev if r["فرق التكلفة (فعلي − معتمد)"] is not None and r["فرق التكلفة (فعلي − معتمد)"]>0]
+        finance[3].metric("تجاوزات مثبتة",fmt(sum(over))+" ر.س" if over else "لا تجاوز موثق")
+        st.caption("الإجماليات تخص التكاليف الإضافية فقط ولا تضاف تلقائياً إلى ميزانية المبادرات. إذا كان التدخل ممولاً ضمن مبادرة قائمة سجّل مرجعها ولا تكرر المبلغ. الفراغ يعني غير محدد؛ الصفر يعني دون تكلفة إضافية موثقة.")
+        filter_mode=st.selectbox("عرض الحالات",["تحتاج متابعة","جميع الحالات","متأخرة","تعافٍ موثق"],key="ipc27_dev_filter")
+        selected=dev if filter_mode=="جميع الحالات" else [r for r in pending if r["متأخر"]=="نعم"] if filter_mode=="متأخرة" else [r for r in dev if r["استعادة الأداء"]=="متحقق بعد التحقق"] if filter_mode=="تعافٍ موثق" else pending
+        if selected:
+            st.dataframe([{k:r[k] for k in ("المؤشر","الفترة","النتيجة","المستهدف","الفجوة","التحقيق %","الالتزام الوطني","سبب التنبيه","الحالة","المالك","الموعد","التقديري الإضافي (ر.س)","الفعلي الإضافي (ر.س)","استعادة الأداء")} for r in selected],hide_index=True,use_container_width=True)
+        else:st.info("لا توجد حالات في هذا العرض حالياً. لا يعني ذلك اكتمال القياس أو تحقق المستهدفات.")
+        st.subheader("تسجيل أو تحديث خطة التصحيح")
+        k=st.selectbox("المؤشر المتأثر",KPIS,format_func=lambda k:str(k[0])+" · "+k[4],key="ipc27_dev_k")
+        p=st.selectbox("الفترة",[1,2,3,4,"Y"],format_func=lambda p:"النتيجة السنوية" if p=="Y" else f"Q{p}",key="ipc27_dev_p")
+        key=f"car:{k[0]}:{p}";v=get(key);x=cfg(k);d=direction(k)
+        a=annual(k) if p=="Y" else quarter(k,p)
+        t=final(k) if p=="Y" else qtargets(x,d)[p-1]
+        endm=12 if p=="Y" else p*3
+        end=datetime.date(2027,endm,calendar.monthrange(2027,endm)[1])
+        c=st.columns(4)
+        c[0].metric("المستهدف",fmt(t));c[1].metric("النتيجة",fmt(a));c[2].metric("التحقيق %",fmt(achieved(x.get("b"),t,a,d)));c[3].metric("الوطني",fmt(x.get("n")))
+        row=next((r for r in dev if r["_key"]==key),None)
+        if row:st.write(row["سبب التنبيه"]+" | الالتزام: "+row["الالتزام الوطني"])
+        st.caption("يمكن إعداد خطة استباقية قبل الاستحقاق، لكن لا يعد المؤشر متعثراً دون قياس. إغلاق الإجراء لا يمحو إخفاق الفترة الأصلية.")
+        def numeric_text(name):return str(v[name]) if v.get(name) is not None else ""
         with st.form("ipc27_"+key):
-            cause=st.text_area("سبب الفجوة أو التراجع",v.get("cause",""),disabled=not editor)
-            action=st.text_area("الإجراء التصحيحي ومخرج التحقق",v.get("action",""),disabled=not editor)
-            owner=st.text_input("المالك",v.get("owner",""),disabled=not editor)
-            due=st.text_input("تاريخ الاستحقاق YYYY-MM-DD",v.get("due",""),disabled=not editor)
-            options=["مفتوح","جارٍ","مغلق"]
-            state=st.selectbox("الحالة",options,index=options.index(v.get("status","مفتوح")),disabled=not editor)
-            ev=st.text_input("دليل الإغلاق",v.get("evidence",""),disabled=not editor)
-            if st.form_submit_button("حفظ الخطة التصحيحية",disabled=not editor):
+            cause=st.text_area("تحليل السبب الجذري والفجوة",v.get("cause",""),disabled=not editor)
+            action=st.text_area("الإجراء التصحيحي والمخرج القابل للتحقق",v.get("action",""),disabled=not editor)
+            owner=st.text_input("مالك الإجراء",v.get("owner",""),disabled=not editor)
+            due=st.text_input("موعد التنفيذ YYYY-MM-DD",v.get("due",""),disabled=not editor)
+            priority=st.selectbox("أولوية التدخل",["عالية","متوسطة","منخفضة"],index=["عالية","متوسطة","منخفضة"].index(v.get("priority","عالية")),disabled=not editor)
+            projects=[""]+[pr[0] for pr in PROJECTS]
+            project=st.selectbox("المبادرة المرتبطة (اختياري)",projects,index=projects.index(v.get("project","")) if v.get("project","") in projects else 0,format_func=lambda z:"غير مرتبط" if not z else z+" · "+next(pr[2] for pr in PROJECTS if pr[0]==z),disabled=not editor)
+            st.markdown("#### الموارد والتكلفة الإضافية")
+            types=["غير محدد","بشرية","مالية","تقنية","أجهزة","عقود وخدمات","مرافق","لا مورد إضافي"]
+            resource_type=st.selectbox("نوع المورد",types,index=types.index(v.get("resource_type","غير محدد")) if v.get("resource_type") in types else 0,disabled=not editor)
+            resource_detail=st.text_input("وصف المورد والكمية وحالة التوفر",v.get("resource_detail",""),disabled=not editor)
+            funds=["غير محدد","تشغيلية","رأسمالية","يتطلب تمويلاً إضافياً","دون تكلفة إضافية","ضمن ميزانية مبادرة قائمة"]
+            funding=st.selectbox("مصدر التمويل",funds,index=funds.index(v.get("funding","غير محدد")) if v.get("funding") in funds else 0,disabled=not editor)
+            cols=st.columns(3)
+            estimate=cols[0].text_input("التقديرية (ر.س)",numeric_text("estimate"),disabled=not editor)
+            budget=cols[1].text_input("المعتمدة (ر.س)",numeric_text("budget"),disabled=not editor)
+            spent=cols[2].text_input("الفعلية (ر.س)",numeric_text("spent"),disabled=not editor)
+            finance_ref=st.text_input("مرجع تقدير / اعتماد / صرف التكلفة وتفسير التجاوز",v.get("finance_ref",""),disabled=not editor)
+            st.markdown("#### التحقق من الأثر والإغلاق")
+            states=["مفتوح","جارٍ","مغلق"]
+            state=st.selectbox("حالة تنفيذ الإجراء",states,index=states.index(v.get("status","مفتوح")) if v.get("status") in states else 0,disabled=not editor)
+            evidence=st.text_area("دليل إنجاز الإجراء",v.get("evidence",""),disabled=not editor)
+            follow_date=st.text_input("تاريخ القياس اللاحق YYYY-MM-DD",v.get("follow_date",""),disabled=not editor)
+            follow=st.text_input("النتيجة اللاحقة بنفس وحدة المؤشر",numeric_text("follow_value"),disabled=not editor)
+            ft=st.text_input("مستهدف فترة القياس اللاحق من المسار المعتمد",numeric_text("follow_target"),disabled=not editor)
+            follow_source=st.text_input("مرجع النتيجة والمستهدف والنطاق والفترة (قياس مماثل)",v.get("follow_source",""),disabled=not editor)
+            if st.form_submit_button("حفظ خطة التصحيح والتكلفة",disabled=not editor):
                 try:
-                    datetime.date.fromisoformat(due)
-                    if not all(s.strip() for s in (cause,action,owner)) or (state=="مغلق" and not ev.strip()):raise ValueError("استكمل السبب والإجراء والمالك ودليل الإغلاق عند انطباقه")
-                    save(key,{"cause":cause,"action":action,"owner":owner,"due":due,"status":state,"evidence":ev})
+                    due_date=datetime.date.fromisoformat(due)
+                    if not all(z.strip() for z in (cause,action,owner)):raise ValueError("استكمل السبب والإجراء والمالك والموعد")
+                    E,B,S,F,T=map(parse_num,(estimate,budget,spent,follow,ft))
+                    if any(z is not None for z in (E,B,S)) and (funding=="غير محدد" or not finance_ref.strip()):raise ValueError("وثّق مصدر التمويل والمرجع المالي عند إدخال مبلغ، بما فيه الصفر")
+                    if funding in ("دون تكلفة إضافية","ضمن ميزانية مبادرة قائمة") and any(z is not None and z>0 for z in (E,B,S)):raise ValueError("هذه الحقول للتكلفة الإضافية فقط؛ لا تكرر ميزانية المبادرة")
+                    if funding=="ضمن ميزانية مبادرة قائمة" and not project:raise ValueError("حدد المبادرة التي تغطي التكلفة")
+                    if funding=="دون تكلفة إضافية" and (E!=0 or not finance_ref.strip()):raise ValueError("وثق صفر التكلفة الإضافية ومرجعها")
+                    if S is not None and B is not None and S>B and not finance_ref.strip():raise ValueError("وثق مبرر تجاوز الميزانية")
+                    if F is not None or T is not None or follow_date or follow_source.strip():
+                        if F is None or T is None or not follow_source.strip() or not follow_date:raise ValueError("استكمل نتيجة التحقق ومستهدفها وتاريخها ومرجعها")
+                        fd=datetime.date.fromisoformat(follow_date)
+                        if fd<=end or fd>saudi_today() or not x.get("measurement_verified"):raise ValueError("التحقق يتطلب بطاقة قياس موثقة وفترة لاحقة مكتملة غير مستقبلية")
+                        if k[0]==52 and (F>100 or T>100):raise ValueError("نسبة نظافة اليدين بين صفر ومئة")
+                    if state=="مغلق" and not evidence.strip():raise ValueError("دليل إنجاز الإجراء مطلوب للإغلاق")
+                    # Use original national threshold only for regulatory indicators; annual text goal is separate.
+                    fn=x.get("n") if ("QFR" in k[2] or "SOF" in k[2]) and (p=="Y" or comparable_period(k)) else None
+                    fg=x.get("plan_goal") if p=="Y" else None
+                    save(key,{"cause":cause,"action":action,"owner":owner,"due":due,"priority":priority,"project":project,"resource_type":resource_type,"resource_detail":resource_detail,"funding":funding,"estimate":E,"budget":B,"spent":S,"finance_ref":finance_ref,"status":state,"evidence":evidence,"follow_date":follow_date,"follow_value":F,"follow_target":T,"follow_national":fn,"follow_goal":fg,"follow_source":follow_source})
                 except ValueError as e:st.error(str(e))
+        st.download_button("تنزيل سجل الانحرافات والتصحيح والتكلفة CSV",csv_bytes(public_deviations()),"IPC2027-deviations-costs.csv","text/csv",use_container_width=True)
     elif page=="الموارد والاعتماد":
         st.subheader("الموارد والمواءمة المالية")
         p=st.selectbox("المبادرة",PROJECTS,format_func=lambda p:p[0]+" "+p[2],key="ipc27_res")
@@ -857,14 +970,16 @@ def render_operational_plan(connect,user):
         right.download_button("تقرير الالتزام التنظيمي CSV",csv_bytes(compliance_rows),"IPC2027-compliance.csv","text/csv",use_container_width=True)
         annual_rows=annual_goal_rows()
         st.download_button("تقرير بلوغ الأهداف السنوية والحدود النصية CSV",csv_bytes(annual_rows),"IPC2027-annual-goals.csv","text/csv",use_container_width=True)
+        deviations=public_deviations()
+        st.download_button("سجل الانحرافات والتصحيح والتكلفة CSV",csv_bytes(deviations),"IPC2027-deviations-costs.csv","text/csv",use_container_width=True)
         package=io.BytesIO()
         with zipfile.ZipFile(package,"w",compression=zipfile.ZIP_DEFLATED) as z:
-            for name,data in [("targets-DRAFT.csv",draft),("quarterly.csv",rows),("monthly.csv",monthly),("initiatives.csv",plan),("achievement.csv",achievement_rows),("compliance.csv",compliance_rows),("annual-goals.csv",annual_rows),(f"committee-{month:02d}.csv",committee)]:
+            for name,data in [("targets-DRAFT.csv",draft),("quarterly.csv",rows),("monthly.csv",monthly),("initiatives.csv",plan),("achievement.csv",achievement_rows),("compliance.csv",compliance_rows),("annual-goals.csv",annual_rows),("deviations-costs.csv",deviations),(f"committee-{month:02d}.csv",committee)]:
                 z.writestr(name,csv_bytes(data))
         st.download_button("تنزيل حزمة التقارير الداخلية كاملة ZIP",package.getvalue(),"IPC2027-internal-reports.zip","application/zip",use_container_width=True)
         st.markdown("#### 2. معاينة التقارير")
-        choice=st.selectbox("اختر التقرير",["مسودة المستهدفات","التقرير الربعي","الرصد الشهري","المبادرات والمعالم","التحقيق","الالتزام التنظيمي","بلوغ الأهداف السنوية"],key="ipc27_report_preview")
-        preview={"مسودة المستهدفات":draft,"التقرير الربعي":rows,"الرصد الشهري":monthly,"المبادرات والمعالم":plan,"التحقيق":achievement_rows,"الالتزام التنظيمي":compliance_rows,"بلوغ الأهداف السنوية":annual_rows}[choice]
+        choice=st.selectbox("اختر التقرير",["مسودة المستهدفات","التقرير الربعي","الرصد الشهري","المبادرات والمعالم","التحقيق","الالتزام التنظيمي","بلوغ الأهداف السنوية","الانحرافات والتكلفة"],key="ipc27_report_preview")
+        preview={"مسودة المستهدفات":draft,"التقرير الربعي":rows,"الرصد الشهري":monthly,"المبادرات والمعالم":plan,"التحقيق":achievement_rows,"الالتزام التنظيمي":compliance_rows,"بلوغ الأهداف السنوية":annual_rows,"الانحرافات والتكلفة":deviations}[choice]
         st.dataframe(preview,hide_index=True,use_container_width=True)
         st.markdown("#### 3. نسخة الرفع بعد الاعتماد")
         if approved:
