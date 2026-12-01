@@ -1604,27 +1604,38 @@ is_head_or_admin = current_user['role'] in ['admin', 'head_employee']
 
 # الشريط الجانبي
 with st.sidebar:
-    st.markdown("### نبض الوقاية · 2027")
-    workspace = st.radio("مساحة العمل", ["نبض الوقاية | الخطة التشغيلية 2027", "التقارير الأسبوعية"], key="ipc_workspace")
+    st.markdown("### مكافحة العدوى")
+    workspace = st.radio("مساحة العمل", ["نبض الوقاية | الخطة التشغيلية 2027", "التقارير الأسبوعية"], format_func=lambda w:"الخطة التشغيلية 2027" if w.startswith("نبض") else w, key="ipc_workspace")
+    ipc_page=None
+    if workspace == "نبض الوقاية | الخطة التشغيلية 2027":
+        from operational_plan_2027 import IPC_PAGES, IPC_NAV_LABELS
+        st.markdown("#### أقسام الخطة")
+        ipc_page=st.radio("أقسام الخطة التشغيلية",IPC_PAGES,format_func=lambda p:IPC_NAV_LABELS[p],key="ipc27_page",label_visibility="collapsed")
     st.divider()
     photo_src = current_user.get('photo_url') or 'https://images.unsplash.com/photo-1622253692010-333f2da6031d?auto=format&fit=crop&w=400&q=80'
     role_title = "👑 رئيس قسم مكافحة العدوى" if is_head_or_admin else "🛡️ أخصائي مكافحة عدوى"
     
-    st.markdown(f"""
-    <div class="sidebar-profile">
-        <div class="sidebar-avatar">
-            <img src="{escape(photo_src, quote=True)}" alt="الصورة الشخصية"/>
+    if workspace == "نبض الوقاية | الخطة التشغيلية 2027":
+        with st.expander("الحساب والإعدادات",expanded=False):
+            st.write(current_user["full_name"])
+            st.caption("رئيس القسم / مدير" if is_head_or_admin else "أخصائي مكافحة عدوى")
+            render_profile_photo_settings(current_user)
+    else:
+        st.markdown(f"""
+        <div class="sidebar-profile">
+            <div class="sidebar-avatar">
+                <img src="{escape(photo_src, quote=True)}" alt="الصورة الشخصية"/>
+            </div>
+            <h3 style="margin: 0; font-weight: 900; font-size: 20px;">{escape(current_user['full_name'])}</h3>
+            <p style="margin: 4px 0 12px 0; font-size: 13px; opacity: 0.8;">قسم مكافحة العدوى · تجمع القصيم الصحي</p>
+            <span style="background: rgba(16, 185, 129, 0.22); border: 1px solid #10b981; padding: 5px 14px; border-radius: 99px; font-size: 12px; font-weight: 800;">
+                {role_title}
+            </span>
         </div>
-        <h3 style="margin: 0; font-weight: 900; font-size: 20px;">{escape(current_user['full_name'])}</h3>
-        <p style="margin: 4px 0 12px 0; font-size: 13px; opacity: 0.8;">قسم مكافحة العدوى · تجمع القصيم الصحي</p>
-        <span style="background: rgba(16, 185, 129, 0.22); border: 1px solid #10b981; padding: 5px 14px; border-radius: 99px; font-size: 12px; font-weight: 800;">
-            {role_title}
-        </span>
-    </div>
-    """, unsafe_allow_html=True)
-
-    render_profile_photo_settings(current_user)
+        """, unsafe_allow_html=True)
     
+        render_profile_photo_settings(current_user)
+
     # إذا كان المستخدم هو د. الوليد الرقيبة (رئيس القسم)، يظهر له مفتاح تبديل سريع + خيار جمع الواجهتين معاً
     selected_view_mode = "both"
     if is_head_or_admin and workspace == "التقارير الأسبوعية":
@@ -1646,12 +1657,15 @@ with st.sidebar:
             selected_view_mode = "both"
         st.divider()
         
-    st.markdown(f"""
-    <div class="portal-date">
-        <div class="date-label">📅 التاريخ — بتوقيت السعودية</div>
-        <div class="date-value">{today:%d/%m/%Y}</div>
-    </div>
-    """, unsafe_allow_html=True)
+    if workspace == "نبض الوقاية | الخطة التشغيلية 2027":
+        st.caption(f"تاريخ اليوم · {today:%d/%m/%Y}")
+    else:
+        st.markdown(f"""
+        <div class="portal-date">
+            <div class="date-label">📅 التاريخ — بتوقيت السعودية</div>
+            <div class="date-value">{today:%d/%m/%Y}</div>
+        </div>
+        """, unsafe_allow_html=True)
     st.divider()
     if st.button("تسجيل الخروج", use_container_width=True):
         logout()
@@ -1660,7 +1674,7 @@ with st.sidebar:
 if workspace == "نبض الوقاية | الخطة التشغيلية 2027":
     from operational_plan_2027 import render_operational_plan, IPC_RELEASE
     st.sidebar.caption("نبض الوقاية · الإصدار " + IPC_RELEASE)
-    render_operational_plan(get_db_connection, current_user)
+    render_operational_plan(get_db_connection, current_user, page=ipc_page)
     st.stop()
 
 # البانر البانورامي المصور
