@@ -3,7 +3,7 @@
 import streamlit as st
 import json, csv, io, math, datetime, calendar, zipfile
 
-IPC_RELEASE = "2026.12.01-r20"
+IPC_RELEASE = "2026.12.01-r21"
 PLAN_SOURCE = "IPC_Operational Plan 2027.pptx"
 PLAN_VERSION = "IPC-2027-source-2026-11-30"
 from html import escape
@@ -645,6 +645,17 @@ def render_operational_plan(connect,user,page=None):
             ipc_peer_bands(peer,a,d,unit)
             st.caption("أدخل حدود الشرائح ومصدرها في المؤشرات والمستهدفات. لا تستخدم نتيجة الأساس كأنها نتيجة 2027.")
         with tabs[3]:
+            st.markdown("##### منهجية احتساب المستهدف | 15%")
+            ipc_flow([("خط الأساس",fmt(b)),("المستهدف الوطني",fmt(n)),("إغلاق 15% من الفجوة","إلى القيمة المرجعية"),("المسار الربعي","وفق الجدول الرئيسي")])
+            ref=x.get("r")
+            if ref is not None and x.get("reference_source") and x.get("measurement_verified"):
+                raw,adjusted=target(b,n,ref,d)
+                ipc_cards([("القيمة المرجعية",fmt(ref),"المصدر المسجل",None),("15% من الفجوة",fmt(abs(.15*(ref-b))),unit,None),("المحسوب بعد الوطني",fmt(adjusted),"مراجعة حسابية",None),("المستهدف في الخطة",fmt(x["plan_t"]),"لا يتغير تلقائياً",None)])
+                if (ref<b and d=="up") or (ref>b and d=="down"):st.warning("القيمة المرجعية المسجلة تخالف اتجاه التحسين؛ تحقق منها.")
+                if abs(adjusted-x["plan_t"])>1e-9:st.caption("يوجد فرق بين الحساب والجدول الرئيسي؛ يراجع في بطاقة المؤشر.")
+            else:
+                st.caption("القيمة المرجعية الرسمية غير مكتملة؛ لا يعاد حساب المستهدف المعتمد للتخطيط.")
+            st.divider()
             st.markdown("##### محاكي استعادة الأداء")
             st.caption("محاكاة فقط؛ لا تحفظ النتائج أو تغيّر المستهدف.")
             val=st.number_input("نتيجة افتراضية بنفس الوحدة",min_value=0.0,max_value=100.0 if unit=="%" else None,value=float(a if a is not None else b),step=.01,format="%.4f",key="ipc27_analytics_scenario_"+str(selected_k[0]))
@@ -1068,6 +1079,22 @@ def render_operational_plan(connect,user,page=None):
                 vals=[z[field] for z in dev if z["_id"]==k0[0] and z[field] is not None]
                 if vals:cost_rows.append({"label":k0[4],"series":label,"value":sum(vals)})
         ipc_bars(cost_rows,"تكاليف التصحيح الإضافية حسب المؤشر","ر.س")
+        with st.expander("تحليل باريتو للتكلفة الفعلية"):
+            totals=[]
+            for k0 in KPIS:
+                vals=[z["الفعلي الإضافي (ر.س)"] for z in dev if z["_id"]==k0[0] and z["الفعلي الإضافي (ر.س)"] is not None]
+                if vals:totals.append((k0[4],sum(vals)))
+            totals.sort(key=lambda z:z[1],reverse=True)
+            total=sum(v for _,v in totals)
+            if total>0:
+                accum=0;pareto=[]
+                for name,value in totals:
+                    accum+=value
+                    pareto.append({"label":name,"cost":value,"cumulative":100*accum/total})
+                order=[z["label"] for z in pareto]
+                ipc_chart(pareto,{"height":300,"encoding":{"x":{"field":"label","type":"nominal","sort":order,"title":None,"axis":{"labelAngle":-30}},"tooltip":[{"field":"label","title":"المؤشر"},{"field":"cost","title":"الصرف الفعلي (ر.س)","format":",.2f"},{"field":"cumulative","title":"التراكمي %","format":".1f"}]},"layer":[{"mark":{"type":"bar","color":"#137c80","cornerRadiusEnd":4},"encoding":{"y":{"field":"cost","type":"quantitative","title":"الصرف (ر.س)"}}},{"mark":{"type":"line","point":True,"color":"#d69b38","strokeWidth":3},"encoding":{"y":{"field":"cumulative","type":"quantitative","title":"التراكمي %","scale":{"domain":[0,100]},"axis":{"orient":"right"}}}}],"resolve":{"scale":{"y":"independent"}}})
+                st.caption("التكاليف الفعلية الإضافية المسجلة فقط، وليست تكلفة العدوى. تجنب تكرار تكلفة التدخل نفسه في فترات متعددة.")
+            else:st.caption("لا توجد مبالغ صرف موجبة مسجلة.")
         filter_mode=st.selectbox("عرض الحالات",["تحتاج متابعة","جميع الحالات","متأخرة","تعافٍ موثق"],key="ipc27_dev_filter")
         selected=dev if filter_mode=="جميع الحالات" else [r for r in pending if r["متأخر"]=="نعم"] if filter_mode=="متأخرة" else [r for r in dev if r["استعادة الأداء"]=="متحقق بعد التحقق"] if filter_mode=="تعافٍ موثق" else pending
         if selected:
