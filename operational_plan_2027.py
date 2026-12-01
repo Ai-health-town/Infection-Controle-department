@@ -3,7 +3,7 @@
 import streamlit as st
 import json, csv, io, math, datetime, calendar, zipfile
 
-IPC_RELEASE = "2026.12.01-r16"
+IPC_RELEASE = "2026.12.01-r17"
 PLAN_SOURCE = "IPC_Operational Plan 2027.pptx"
 PLAN_VERSION = "IPC-2027-source-2026-11-30"
 from html import escape
@@ -138,9 +138,11 @@ CHART_COLORS=["#137c80","#3976a3","#d69b38","#b84646","#8595a5","#6b62a4"]
 STATE_COLORS={"محقق":"#16866a","غير محقق":"#b84646","لا نتيجة":"#9aa9b6","مكتمل":"#16866a","جارٍ":"#3976a3","متعثر":"#d69b38","متأخر":"#b84646","لم يبدأ":"#b8c4ce","مستوفى":"#16866a","يحتاج استكمال":"#d69b38","غير مستحق":"#dce5ed","لم ترد نتيجة":"#d69b38","متوفر":"#16866a"}
 def ipc_chart(rows, spec):
     if not rows:return
-    spec={"data":{"values":rows},"height":260,"background":"transparent","config":{"view":{"stroke":None},"axis":{"labelFontSize":11,"titleFontSize":12,"labelLimit":180,"gridColor":"#e2e9ef"},"legend":{"orient":"bottom","labelLimit":220}} ,**spec}
-    try:st.vega_lite_chart(spec=spec,use_container_width=True)
-    except Exception:st.caption("تعذر عرض الرسم في هذه الجلسة؛ البيانات متاحة في الجدول.")
+    spec={"data":{"values":rows},"height":260,"background":"transparent","config":{"view":{"stroke":None},"axis":{"labelFontSize":12,"titleFontSize":12,"labelLimit":220,"gridColor":"#e5ebf0","labelColor":"#465e70","titleColor":"#465e70","domainColor":"#dce5eb","tickColor":"#dce5eb"},"legend":{"orient":"bottom","labelLimit":240,"labelFontSize":12,"labelColor":"#465e70"}} ,**spec}
+    try:st.vega_lite_chart(spec=spec,use_container_width=True,theme=None)
+    except Exception:
+        st.caption("تعذر عرض الرسم؛ القيم متاحة أدناه.")
+        st.dataframe([{k:v for k,v in row.items() if k not in ("segment","order")} for row in rows],hide_index=True,use_container_width=True)
 def ipc_bars(rows, title, unit="العدد", order=None):
     vals=[r for r in rows if r.get("value") is not None]
     st.markdown("##### "+title)
@@ -168,7 +170,9 @@ def ipc_trend(rows,title,unit="قيمة المؤشر",periods=None):
     colors={"المستهدف":"#137c80","النتيجة":"#3976a3","الوطني":"#d69b38","الأساس في الملف":"#8595a5","حد الهدف النصي":"#6b62a4"}
     domain=list(groups)
     base={"x":{"field":"period","type":"ordinal","sort":periods,"scale":{"domain":periods},"title":None},"y":{"field":"value","type":"quantitative","title":unit,"scale":{"zero":False}},"color":{"field":"series","type":"nominal","title":None,"scale":{"domain":domain,"range":[colors.get(v,CHART_COLORS[i%len(CHART_COLORS)]) for i,v in enumerate(domain)]}},"tooltip":[{"field":"period","title":"الفترة"},{"field":"series","title":"النوع"},{"field":"value","type":"quantitative","format":".4~f","title":unit}]}
-    ipc_chart(vals,{"encoding":base,"layer":[{"mark":{"type":"line","strokeWidth":2.5},"encoding":{"detail":{"field":"segment"},"order":{"field":"order","type":"quantitative"}}},{"mark":{"type":"point","filled":True,"size":65}}]})
+    actual_domain=[v for v in domain if any(r["series"]==v for r in vals)]
+    base["color"]["scale"]={"domain":actual_domain,"range":[colors.get(v,CHART_COLORS[domain.index(v)%len(CHART_COLORS)]) for v in actual_domain]}
+    ipc_chart(vals,{"encoding":base,"height":285,"layer":[{"mark":{"type":"line","strokeWidth":2.8},"encoding":{"detail":{"field":"segment"},"order":{"field":"order","type":"quantitative"},"strokeDash":{"condition":{"test":"datum.series === 'الوطني'","value":[6,4]},"value":[1,0]}}},{"mark":{"type":"point","filled":True,"size":65,"stroke":"white","strokeWidth":1}},{"transform":[{"filter":"datum.series === 'المستهدف' || datum.series === 'المستهدف الافتراضي'"}],"mark":{"type":"text","dy":-13,"fontSize":11,"fontWeight":"bold","color":"#137c80"},"encoding":{"text":{"field":"value","type":"quantitative","format":".4~f"},"color":{"value":"#137c80"}}}]})
 def ipc_matrix(rows,title,x_order,y_order=None):
     st.markdown("##### "+title)
     if not rows:st.caption("لا توجد بيانات.");return
@@ -314,12 +318,12 @@ def render_operational_plan(connect,user,page=None):
     def annual(k):return result(k,range(1,13),"Y")
     def final(k):return PLAN_VALUES[k[0]][2]
     def trend_rows(k):
-        x=cfg(k); rows=[{"period":"2026","series":"الأساس في الملف","value":x["b"]}]
+        x=cfg(k); rows=[{"period":"2026","series":"المستهدف","value":x["b"]}]
         for q in range(1,5):
             p=f"Q{q}"
             rows.extend([{"period":p,"series":"المستهدف","value":qtargets(x,direction(k))[q-1]},{"period":p,"series":"النتيجة","value":quarter(k,q)}])
             if comparable_period(k):rows.append({"period":p,"series":"الوطني","value":x["n"]})
-        rows.append({"period":"Q4","series":"حد الهدف النصي","value":x["plan_goal"]})
+        if x["plan_goal"]!=x["plan_t"]:rows.append({"period":"Q4","series":"حد الهدف النصي","value":x["plan_goal"]})
         return rows
     def goal_status(k,a,t):
         if a is None or t is None:return "لا نتيجة قابلة للتقييم"
@@ -427,7 +431,7 @@ def render_operational_plan(connect,user,page=None):
         st.subheader("مسار الأداء")
         chart_k=st.selectbox("عرض مسار المؤشر",KPIS,format_func=lambda k:f"{k[0]} · {k[4]}",key="ipc27_dash_chart_k")
         ipc_trend(trend_rows(chart_k),"المسار الربعي من الملف الرئيسي مقابل النتائج",cfg(chart_k).get("unit","قيمة المؤشر"))
-        st.caption("المستهدف من الملف؛ النتائج تظهر بعد تسجيلها. لا يُعرض الغياب كصفر.")
+        st.caption("نقطة 2026 هي خط الأساس الوارد في الملف، ثم المستهدفات الربعية. النتائج تظهر بعد تسجيلها؛ غيابها لا يعني صفراً.")
         l,r=st.columns(2)
         with l:
             ipc_donut([{"label":"محقق","value":sum(status(k,q).startswith("🟢") for k in KPIS)},{"label":"غير محقق","value":gaps},{"label":"لا نتيجة","value":7-measured}],"حالة المؤشرات في الربع")
@@ -576,10 +580,11 @@ def render_operational_plan(connect,user,page=None):
                         if state=="مكتمل" and not evidence.strip():st.error("دليل الإنجاز مطلوب")
                         else:save(f"milestone:{p[0]}:{q}",{"status":state,"evidence":evidence,"note":note})
     elif page=="المستهدفات":
-        st.subheader("المؤشرات والمستهدفات | إغلاق 15% من الفجوة")
-        st.info("القيم السنوية والربعية التالية من الشريحتين 3–4 من "+PLAN_SOURCE+" حرفياً. لا يعاد توزيعها آلياً. القيم المرجعية للشركة غير ظاهرة في الملف؛ حقل المحسوب كما ورد وليس نتيجة إعادة حساب.")
+        st.subheader("مستهدفات 2027")
+        st.caption("السنوي والربعي من الشريحتين 3–4 من الملف الرئيسي، دون إعادة توزيع أو تغيير.")
         st.dataframe([{"المؤشر":k[4],"الأساس 2026":PLAN_VALUES[k[0]][0],"الوطني":PLAN_VALUES[k[0]][1],"مستهدف 2027":PLAN_VALUES[k[0]][2],"Q1":PLAN_VALUES[k[0]][3][0],"Q2":PLAN_VALUES[k[0]][3][1],"Q3":PLAN_VALUES[k[0]][3][2],"Q4":PLAN_VALUES[k[0]][3][3]} for k in KPIS],hide_index=True,use_container_width=True)
-        st.warning("الأساس كما ورد في الملف المرسل؛ حتى 30 نوفمبر 2026 لم تكتمل السنة. تحقق من إقفال 2026 قبل الرفع. اختلافات بين شريحة الأهداف والجداول تحتاج توثيقاً، خاصة 63 وخلية المحسوب 58.")
+        with st.expander("ملاحظات التوثيق والمراجعة الحسابية"):
+            st.write("الأساس من الملف؛ يلزم التحقق من إقفال 2026 قبل الرفع. القيم المرجعية غير واردة صراحة. توجد فروق بين الأهداف النصية والجدول، خاصة 63 وخلية المحسوب 58.")
         k=st.selectbox("المؤشر",KPIS,format_func=lambda k:f"{k[0]} | {k[4]}")
         x=get("kpi:"+str(k[0]))
         st.write(f"{k[1]} | {k[2]} | {k[3]} | {k[10]}")
@@ -909,25 +914,23 @@ def render_operational_plan(connect,user,page=None):
                         else:save("risk:"+rid,{"prob":a,"impact":b,"closed":closed,"evidence":ev})
         st.caption("تُدار الإجراءات التصحيحية ومتابعة التكلفة في صفحة الانحرافات والتكلفة، باستخدام نفس السجلات السابقة.")
     elif page=="الانحرافات والتكلفة":
-        st.subheader("متابعة الانحرافات والإجراءات التصحيحية والتكلفة")
+        st.subheader("الانحرافات والإجراءات التصحيحية")
         st.caption("IPC Operational Plan 2027: المستهدفات من الملف الرئيسي. نموذج الخطة التشغيلية، الشرائح 29–32: الفجوة، السبب، الإجراء، المالك، الموعد، الموارد والتكلفة. جميع تكاليف هذه الصفحة إضافية للتصحيح فقط وليست تكلفة العدوى السريرية.")
         dev=deviation_rows()
         pending=[r for r in dev if r["استعادة الأداء"]!="متحقق بعد التحقق"]
-        c=st.columns(4)
-        c[0].metric("حالات تحتاج متابعة",len(pending))
-        c[1].metric("متأخرة",sum(r["متأخر"]=="نعم" for r in pending))
-        c[2].metric("تعافٍ موثق",len(dev)-len(pending))
-        c[3].metric("دون خطة مسجلة",sum(not r["الإجراء"] for r in pending))
+        ipc_cards([("تحتاج متابعة",len(pending),"الحالات التي لم يثبت تعافيها",None),("إجراءات متأخرة",sum(r["متأخر"]=="نعم" for r in pending),"تجاوز موعد التنفيذ",None),("تعافٍ موثق",len(dev)-len(pending),"بعد التحقق من الأثر",None),("دون خطة",sum(not r["الإجراء"] for r in pending),"تحتاج إجراءً ومسؤولاً",None)])
         st.caption("لا تُصنف الفترة المستقبلية كفشل. غياب النتيجة بعد نهاية الفترة تنبيه للتحقق من الدورية، لا نتيجة صفرية. التنبيهات التاريخية تبقى في السجل بعد التعافي.")
-        finance=st.columns(4)
-        for col,label,field in zip(finance[:3],["التقديري الإضافي","المعتمد الإضافي","الفعلي الإضافي"],["التقديري الإضافي (ر.س)","المعتمد الإضافي (ر.س)","الفعلي الإضافي (ر.س)"]):
+        st.subheader("التكاليف الإضافية | ريال سعودي")
+        finance=[]
+        for label,field in [("التقديرية","التقديري الإضافي (ر.س)"),("المعتمدة","المعتمد الإضافي (ر.س)"),("الصرف الفعلي","الفعلي الإضافي (ر.س)")]:
             vals=[r[field] for r in dev if r[field] is not None]
-            col.metric(label,fmt(sum(vals))+" ر.س" if vals else "غير محدد")
-            col.caption(f"موثق {len(vals)}/{len(dev)} حالة")
+            finance.append((label,fmt(sum(vals))+" ر.س" if vals else "—",f"موثق {len(vals)}/{len(dev)} حالة",None))
         over=[r["فرق التكلفة (فعلي − معتمد)"] for r in dev if r["فرق التكلفة (فعلي − معتمد)"] is not None and r["فرق التكلفة (فعلي − معتمد)"]>0]
-        finance[3].metric("تجاوزات مثبتة",fmt(sum(over))+" ر.س" if over else "لا تجاوز موثق")
+        finance.append(("تجاوز الميزانية",fmt(sum(over))+" ر.س" if over else "—","التجاوزات المثبتة فقط",None))
+        ipc_cards(finance)
         st.caption("الإجماليات تخص التكاليف الإضافية فقط ولا تضاف تلقائياً إلى ميزانية المبادرات. إذا كان التدخل ممولاً ضمن مبادرة قائمة سجّل مرجعها ولا تكرر المبلغ. الفراغ يعني غير محدد؛ الصفر يعني دون تكلفة إضافية موثقة.")
-        ipc_flow([("رصد الانحراف","مستهدف / التزام / تراجع"),("تحليل السبب","RCA"),("الإجراء","المالك والموعد"),("الموارد","التقدير والاعتماد والصرف"),("التحقق","إعادة القياس"),("الإغلاق","دليل الأثر")])
+        with st.expander("آلية معالجة الانحراف"):
+            ipc_flow([("رصد الانحراف","مستهدف / التزام / تراجع"),("تحليل السبب","RCA"),("الإجراء","المالك والموعد"),("الموارد","التقدير والاعتماد والصرف"),("التحقق","إعادة القياس"),("الإغلاق","دليل الأثر")])
         l,r=st.columns(2)
         with l:
             ipc_donut([{"label":"تعافٍ موثق","value":len(dev)-len(pending)},{"label":"متأخر","value":sum(z["متأخر"]=="نعم" for z in pending)},{"label":"تحتاج متابعة","value":sum(z["متأخر"]!="نعم" for z in pending)}],"حالات التصحيح")
