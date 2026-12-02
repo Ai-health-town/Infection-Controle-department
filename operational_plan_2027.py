@@ -3,7 +3,7 @@
 import streamlit as st
 import json, csv, io, math, datetime, calendar, zipfile
 
-IPC_RELEASE = "2026.12.01-r23"
+IPC_RELEASE = "2026.12.02-r24"
 PLAN_SOURCE = "IPC_Operational Plan 2027.pptx"
 PLAN_VERSION = "IPC-2027-source-2026-11-30"
 from html import escape
@@ -143,17 +143,25 @@ def ipc_chart(rows, spec):
     except Exception:
         st.caption("تعذر عرض الرسم؛ القيم متاحة أدناه.")
         st.dataframe([{k:v for k,v in row.items() if k not in ("segment","order")} for row in rows],hide_index=True,use_container_width=True)
-def ipc_bars(rows, title, unit="العدد", order=None):
+def ipc_bars(rows,title,unit="العدد",order=None):
+    if title:st.markdown("##### "+title)
     vals=[r for r in rows if r.get("value") is not None]
-    st.markdown("##### "+title)
-    if not vals:st.caption("لا توجد بيانات رقمية موثقة للرسم.");return
-    enc={"y":{"field":"label","type":"nominal","title":None,"sort":order or "-x"},"x":{"field":"value","type":"quantitative","title":unit,"scale":{"zero":True}},"tooltip":[{"field":"label","type":"nominal","title":"البند"},{"field":"value","type":"quantitative","title":unit,"format":",.4~f"}]}
-    if any("series" in r for r in vals):
-        enc["color"]={"field":"series","type":"nominal","title":None,"scale":{"range":CHART_COLORS}}
-        enc["yOffset"]={"field":"series"}
-        enc["tooltip"].append({"field":"series","title":"النوع"})
-    else:enc["color"]={"value":CHART_COLORS[0]}
-    ipc_chart(vals,{"mark":{"type":"bar","cornerRadiusEnd":4},"height":max(140,min(440,36*len(set(r["label"] for r in vals)))),"encoding":enc})
+    if not vals:st.markdown('<div class="ipc-viz-empty">بانتظار البيانات</div>',unsafe_allow_html=True);return
+    labels=list(dict.fromkeys(r["label"] for r in vals))
+    labels=[l for l in order if l in labels]+[l for l in labels if l not in order] if order else sorted(labels,key=lambda l:max(r["value"] for r in vals if r["label"]==l),reverse=True)
+    series=list(dict.fromkeys(r.get("series","") for r in vals))
+    colors={v:CHART_COLORS[i%len(CHART_COLORS)] for i,v in enumerate(series)}
+    maximum=max([r["value"] for r in vals]+[0])
+    limit=max(maximum,100) if unit=="%" else maximum or 1
+    html='<div class="ipc-viz"><div class="ipc-viz-unit">'+escape(unit)+'</div>'
+    for label in labels:
+        html+='<div class="ipc-bar-group"><div class="ipc-bar-label">'+escape(str(label))+'</div>'
+        for r in vals:
+            if r["label"]!=label:continue
+            v=r["value"];ser=r.get("series","");color=colors[ser]
+            html+='<div class="ipc-bar-row">'+('<span class="ipc-bar-series">'+escape(str(ser))+'</span>' if ser else '')+'<div class="ipc-bar-track"><i style="background:'+color+';width:'+str(max(0,min(100,100*v/limit)))+'%"></i></div><b>'+escape(fmt(v))+('</b>' if unit!="%" else '%</b>')+'</div>'
+        html+='</div>'
+    st.markdown(html+'</div>',unsafe_allow_html=True)
 def ipc_trend(rows,title,unit="قيمة المؤشر",periods=None):
     if title:st.markdown("##### "+title)
     periods=periods or ["2026","Q1","Q2","Q3","Q4"]
@@ -222,10 +230,17 @@ def ipc_flow(steps):
         html+='<div style="flex:1 1 130px;border:1px solid #dce6eb;background:#f0f6f7;border-radius:12px;padding:12px;min-width:120px"><div style="font-size:11px;color:#137c80">0'+str(i+1)+'</div><strong style="color:#153c4b">'+escape(title)+'</strong><div style="font-size:12px;color:#536b78;margin-top:6px">'+escape(detail)+'</div></div>'
     st.markdown(html+'</div>',unsafe_allow_html=True)
 def ipc_donut(rows,title):
-    st.markdown("##### "+title)
-    vals=[r for r in rows if r.get("value",0)>0]
-    if not vals:st.caption("لا توجد حالات مسجلة.");return
-    ipc_chart(vals,{"height":210,"mark":{"type":"arc","innerRadius":62,"outerRadius":95,"stroke":"white","strokeWidth":2},"encoding":{"theta":{"field":"value","type":"quantitative"},"color":{"field":"label","type":"nominal","title":None,"scale":{"domain":[r["label"] for r in vals],"range":[STATE_COLORS.get(r["label"],CHART_COLORS[i%len(CHART_COLORS)]) for i,r in enumerate(vals)]}},"tooltip":[{"field":"label","title":"الحالة"},{"field":"value","type":"quantitative","title":"العدد"}]}})
+    if title:st.markdown("##### "+title)
+    vals=[r for r in rows if r.get("value") is not None and r["value"]>0]
+    total=sum(r["value"] for r in vals);parts=[];legend="";acc=0
+    for i,r in enumerate(vals):
+        color=STATE_COLORS.get(r["label"],CHART_COLORS[i%len(CHART_COLORS)])
+        nxt=acc+100*r["value"]/total
+        parts.append(f"{color} {acc:.5f}% {nxt:.5f}%");acc=nxt
+        legend+='<div><span><i style="background:'+color+'"></i>'+escape(str(r["label"]))+'</span><b>'+escape(fmt(r["value"]))+'</b></div>'
+    gradient="conic-gradient("+",".join(parts)+")" if parts else "#e6edf2"
+    html='<div class="ipc-viz ipc-donut-card"><div class="ipc-gauge" style="background:'+gradient+'"><div><strong>'+escape(fmt(total))+'</strong><span>الإجمالي</span></div></div><div class="ipc-donut-legend">'+(legend or '<div>لا توجد حالات مسجلة</div>')+'</div></div>'
+    st.markdown(html,unsafe_allow_html=True)
 IPC_PAGES=["القيادة","التحليل التنفيذي","الأهداف والمبادرات","المستهدفات","الرصد والأداء","البرنامج الوقائي","المخاطر والتصحيح","الانحرافات والتكلفة","الموارد والاعتماد","التقارير والمراجع"]
 IPC_NAV_LABELS=dict(zip(IPC_PAGES,["01  القيادة التنفيذية","02  التحليل التنفيذي","03  الأهداف والمبادرات","04  المؤشرات والمستهدفات","05  الترصد والأداء","06  البرنامج الوقائي والتدريب","07  سجل المخاطر","08  الانحرافات والتكلفة","09  الموارد والاعتماد","10  التقارير التنفيذية"]))
 IPC_STYLE="""<style>
@@ -240,7 +255,7 @@ IPC_STYLE="""<style>
 [data-testid="stMetricLabel"] {color:#506476}
 [data-testid="stForm"], [data-testid="stExpander"] {background:#fff;border:1px solid #e1e7ed;border-radius:13px}
 [data-testid="stDataFrame"] {border:1px solid #e1e7ed;border-radius:12px;overflow:hidden}
-[data-testid="stVegaLiteChart"] {background:white;border:1px solid #e1e7ed;border-radius:14px;padding:10px 8px;overflow:hidden;direction:ltr;text-align:left}
+[data-testid="stVegaLiteChart"] {background:white;border:1px solid #e1e7ed;border-radius:14px;padding:10px 8px;overflow:visible;direction:ltr;text-align:left;min-height:100px}
 [data-testid="stVegaLiteChart"] canvas,[data-testid="stVegaLiteChart"] svg {max-width:100%}
 [data-testid="stMain"] [data-testid="stTabs"] [role="tablist"] {gap:6px;border-bottom:1px solid #e1e7ed}
 [data-testid="stMain"] [role="tab"] {font-weight:700;padding:10px 14px}
@@ -306,6 +321,14 @@ IPC_STYLE="""<style>
 .ipc-matrix tbody th{min-width:135px;max-width:260px;line-height:1.4;text-align:right}
 .ipc-matrix td span{display:block;min-width:26px;padding:6px 3px;border-radius:5px;text-align:center;font-size:13px;font-weight:700}
 @media(max-width:520px){.ipc-viz{padding:10px}.ipc-bullet-values{gap:4px}.ipc-bullet-values strong{font-size:15px}.ipc-bullet-values span{font-size:11px}.ipc-matrix tbody th{min-width:100px;font-size:11px}}
+
+.ipc-bar-group{margin:9px 0 15px}.ipc-bar-label{font-size:13px;font-weight:700;color:#18374a;margin-bottom:6px}.ipc-bar-row{display:flex;align-items:center;gap:9px;margin:6px 0;direction:rtl}.ipc-bar-series{font-size:12px;color:#536b78;flex:0 0 70px}.ipc-bar-track{direction:ltr;background:#e8eef2;height:13px;border-radius:5px;flex:1;min-width:35px;overflow:hidden}.ipc-bar-track i{display:block;height:100%;border-radius:5px}.ipc-bar-row b{min-width:48px;text-align:left;font-size:13px;color:#18374a;direction:ltr;font-variant-numeric:tabular-nums}
+.ipc-donut-card{display:flex;align-items:center;justify-content:center;gap:20px;min-height:188px;flex-wrap:wrap}.ipc-donut-legend{flex:1;min-width:120px;font-size:12px;color:#536b78}.ipc-donut-legend>div{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:7px 0;border-bottom:1px solid #edf1f4}.ipc-donut-legend span{display:flex;align-items:center;gap:6px}.ipc-donut-legend i{display:inline-block;width:9px;height:9px;border-radius:3px}.ipc-donut-legend b{color:#18374a}
+.ipc-peer-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;direction:ltr}.ipc-peer-row>div{text-align:center;border-radius:6px;padding:10px 4px}.ipc-peer-row strong{display:block;font-size:22px}.ipc-peer-row span{font-size:11px}.ipc-peer-scale{position:relative;display:flex;direction:ltr;margin:22px 5px 6px;height:20px;border-radius:5px}.ipc-peer-scale i{display:block;height:100%}.ipc-peer-scale b{position:absolute;top:-6px;width:3px;height:32px;background:#123c50}
+[data-testid="stSidebar"] [role="radiogroup"] label{padding:5px 8px!important;border-radius:8px;line-height:1.45!important}
+[data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked){background:rgba(40,143,134,.26)!important}
+[data-testid="stMain"] [data-testid="stWidgetLabel"] p{font-size:14px!important;color:#18374a!important;font-weight:600!important}
+@media(max-width:520px){.ipc-bar-series{flex-basis:53px;font-size:10px}.ipc-donut-card{gap:12px}.ipc-bar-row b{font-size:12px}}
 </style>"""
 def ipc_cards(items):
     html='<div class="ipc-grid">'
@@ -357,20 +380,29 @@ def ipc_achievement_meter(b,t,a,d,unit):
     st.markdown(html,unsafe_allow_html=True)
     if needed==0 and value is not None:st.caption("حالة ثبات الأساس والمستهدف: قاعدة 100/0 المقترحة.")
 def ipc_peer_bands(peer,a,d,unit):
-    if not peer or peer.get("direction")!=d or not peer.get("source") or any(peer.get(k) is None for k in ("p12","p23","p34")):
-        st.caption("حدود الشرائح غير مسجلة.");return
-    p12,p23,p34=(peer[k] for k in ("p12","p23","p34"))
-    bounds=sorted([p12,p23,p34])
-    if bounds[0]<0 or (d=="up" and not p12>=p23>=p34) or (d=="down" and not p12<=p23<=p34):return
-    mx=max(bounds+[a if a is not None else 0,0]);end=max(mx*1.12,mx+0.0001)
-    if unit=="%" and mx<=100:end=100
-    edges=[0]+bounds+[end];labels=["4","3","2","1"] if d=="up" else ["1","2","3","4"]
-    rows=[{"label":"الشريحة "+labels[i],"lo":edges[i],"hi":edges[i+1],"band":"المقارنة"} for i in range(4)]
-    layers=[{"mark":{"type":"bar","size":34},"encoding":{"x":{"field":"lo","type":"quantitative","title":unit,"scale":{"domain":[0,end]}},"x2":{"field":"hi"},"y":{"field":"band","type":"nominal","axis":None},"color":{"field":"label","type":"nominal","title":None,"scale":{"domain":["الشريحة 1","الشريحة 2","الشريحة 3","الشريحة 4"],"range":["#16866a","#92c8b8","#eed8a2","#e7b5b5"]}},"tooltip":[{"field":"label","title":"الشريحة"},{"field":"lo","title":"من"},{"field":"hi","title":"إلى"}]}}]
-    if a is not None:layers.append({"data":{"values":[{"value":a,"band":"المقارنة"}]},"mark":{"type":"tick","color":"#123c50","size":48,"thickness":4},"encoding":{"x":{"field":"value","type":"quantitative"},"y":{"field":"band","type":"nominal","axis":None},"tooltip":[{"field":"value","title":"نتيجة التجمع"}]}})
-    ipc_chart(rows,{"height":85,"layer":layers})
-    if a is not None:st.metric("المسافة إلى الشريحة الأفضل",fmt(max(0,p12-a) if d=="up" else max(0,a-p12)))
-    st.caption("الحدود من المجموعة المسجلة: "+peer.get("cohort","")+"؛ لا تعدّل مستهدف الخطة.")
+    valid=bool(peer and peer.get("direction")==d and peer.get("source") and all(peer.get(k) is not None for k in ("p12","p23","p34")))
+    colors={"1":"#16866a","2":"#92c8b8","3":"#eed8a2","4":"#e7b5b5"}
+    labels=["4","3","2","1"] if d=="up" else ["1","2","3","4"]
+    if valid:
+        p12,p23,p34=(peer[k] for k in ("p12","p23","p34"))
+        valid=(p12>=p23>=p34 if d=="up" else p12<=p23<=p34) and min(p12,p23,p34)>=0
+    html='<div class="ipc-viz"><div class="ipc-peer-row">'
+    for label in labels:
+        html+='<div style="background:'+colors[label]+';color:'+("white" if label=="1" else "#18374a")+'"><strong>'+label+'</strong><span>'+("الأفضل" if label=="1" else "الأضعف" if label=="4" else "الشريحة")+'</span></div>'
+    html+='</div>'
+    if valid:
+        thresholds=sorted([p12,p23,p34]);mx=max(thresholds+[a if a is not None else 0])
+        limit=100 if unit=="%" and mx<=100 else max(mx*1.12,.01)
+        edges=[0]+thresholds+[limit]
+        html+='<div class="ipc-peer-scale">'
+        for i,label in enumerate(labels):
+            html+='<i title="'+escape("الشريحة "+label,quote=True)+'" style="background:'+colors[label]+';width:'+str(100*(edges[i+1]-edges[i])/limit)+'%"></i>'
+        if a is not None:html+='<b title="'+escape(fmt(a),quote=True)+'" style="left:'+str(100*a/limit)+'%"></b>'
+        html+='</div><div class="ipc-viz-foot">حدود الشرائح: '+escape(" / ".join(fmt(v) for v in thresholds))+' · '+escape(unit)+'</div>'
+        html+='<div class="ipc-viz-foot">'+("نتيجة التجمع: "+escape(fmt(a)) if a is not None else "بانتظار القياس")+'</div>'
+    else:html+='<div class="ipc-viz-foot">مخطط توضيحي للشرائح؛ بانتظار الحدود المرجعية المعتمدة.</div>'
+    st.markdown(html+'</div>',unsafe_allow_html=True)
+    if valid and a is not None:st.metric("المسافة إلى الشريحة الأفضل",fmt(max(0,p12-a) if d=="up" else max(0,a-p12)))
 def render_operational_plan(connect,user,page=None):
     if not st.session_state.get("authenticated"):
         st.error("تسجيل الدخول مطلوب");return
