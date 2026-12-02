@@ -3,7 +3,7 @@
 import streamlit as st
 import json, csv, io, math, datetime, calendar, zipfile
 
-IPC_RELEASE = "2026.12.02-r24"
+IPC_RELEASE = "2026.12.02-r25"
 PLAN_SOURCE = "IPC_Operational Plan 2027.pptx"
 PLAN_VERSION = "IPC-2027-source-2026-11-30"
 from html import escape
@@ -344,14 +344,14 @@ def ipc_kpi_cards(items):
         html+='<div class="ipc-kpi"><div class="code">'+escape(str(code))+' · '+escape(framework)+'</div><div class="name">'+escape(name)+'</div><div class="numbers"><div><div class="meta">المستهدف</div><div class="number">'+escape(target)+'</div></div><div><div class="meta">النتيجة</div><div class="number">'+escape(actual)+'</div></div></div><div class="meta">'+escape(unit)+'</div><div class="state" style="color:'+color+'"><i></i>'+escape(state)+'</div></div>'
     st.markdown(html+'</div>',unsafe_allow_html=True)
 def ipc_pyramid():
-    # HHC methodology, file page 3 (printed slide 6). Widths indicate hierarchy, not proportional values.
-    st.markdown("##### مستويات المتابعة والتقارير | الصحة القابضة")
-    levels=[("11","مجلس إدارة الشركة","حسب جدول الأعمال · إدارة الأداء",45,"#123c50"),("17","المجلس التأسيسي للقطاع","ربع سنوي · إدارة الأداء",70,"#176572"),("172","اللجنة التنفيذية للقطاع","شهري · التجمع الصحي",100,"#268f86")]
-    html='<div style="display:flex;flex-direction:column;align-items:center;gap:5px;max-width:660px;margin:12px auto">'
+    st.markdown("##### مستويات المتابعة والتقارير")
+    levels=[("11","مجلس إدارة الشركة","حسب جدول الأعمال · إدارة الأداء",48,"#123c50"),("17","المجلس التأسيسي للقطاع","ربع سنوي · إدارة الأداء",74,"#176572"),("172","اللجنة التنفيذية للقطاع","شهري · التجمع الصحي",100,"#268f86")]
+    html='<div class="ipc-viz"><div style="display:flex;flex-direction:column;align-items:center;gap:5px;max-width:660px;margin:10px auto">'
     for count,title,detail,width,color in levels:
-        html+='<div style="box-sizing:border-box;background:'+color+';color:white;text-align:center;width:'+str(width)+'%;min-width:160px;padding:12px 8px;border-radius:7px"><div style="font-size:24px;font-weight:800;line-height:1.2">'+count+'</div><div style="font-size:14px;font-weight:700">'+escape(title)+'</div><div style="font-size:11px;color:#edf8f7">'+escape(detail)+'</div></div>'
-    st.markdown(html+'</div>',unsafe_allow_html=True)
-    st.caption("الأعداد تخص قوائم الشركة والتجمع، لا قسم مكافحة العدوى. قسمنا يغطي 7 مؤشرات. لكل جهة قائمتها المستقلة.")
+        html+='<div style="box-sizing:border-box;background:'+color+';color:white;text-align:center;width:'+str(width)+'%;min-width:168px;padding:13px 20px;clip-path:polygon(13% 0,87% 0,100% 100%,0 100%)"><div style="font-size:25px;font-weight:800;line-height:1.2">'+count+'</div><div style="font-size:13px;font-weight:700;line-height:1.4">'+escape(title)+'</div><div style="font-size:11px;color:#edf8f7;line-height:1.4">'+escape(detail)+'</div></div>'
+    html+='</div><div style="display:flex;align-items:center;justify-content:space-between;border-top:1px solid #e6edf2;margin-top:18px;padding-top:12px"><span style="color:#435a6a">نطاق مكافحة العدوى</span><strong style="font-size:25px;color:#137c80">7</strong></div></div>'
+    st.markdown(html,unsafe_allow_html=True)
+    st.caption("11 و17 و172: قوائم المتابعة المستقلة في منهجية الصحة القابضة، وليست أعداد مؤشرات القسم.")
 def ipc_bullet(b,t,n,a,unit,d):
     if t is None:return
     vals=[v for v in (b,t,n,a) if v is not None]
