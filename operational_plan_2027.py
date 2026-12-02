@@ -3,7 +3,7 @@
 import streamlit as st
 import json, csv, io, math, datetime, calendar, zipfile
 
-IPC_RELEASE = "2026.12.02-r25"
+IPC_RELEASE = "2026.12.02-r26"
 PLAN_SOURCE = "IPC_Operational Plan 2027.pptx"
 PLAN_VERSION = "IPC-2027-source-2026-11-30"
 from html import escape
@@ -28,6 +28,27 @@ PLAN_VALUES={
 62:(0,0,0,[0,0,0,0],"0",0),
 63:(0.70,1.10,0.60,[0.67,0.64,0.62,0.60],"0.10",0.595),
 }
+# Waqaya 2025 benchmark values supplied by the department; original report pending verification.
+WAQAYA_2025_SOURCE="2025 Waqaya Annual Report | القيم المرسلة من القسم"
+WAQAYA_2025=[
+("A-CLABSI","Adult M/S ICU","CLABSI",0.95,"1000 يوم خط مركزي",1000,59),
+("A-CAUTI","Adult M/S ICU","CAUTI",0.54,"1000 يوم قسطرة بولية",1000,58),
+("A-VAE","Adult M/S ICU","VAE",2.57,"1000 يوم تنفس صناعي",1000,None),
+("N-CLABSI","NICU","CLABSI",1.30,"1000 يوم خط مركزي",1000,60),
+("N-PEDVAE","NICU","Ped VAE",1.62,"1000 يوم تنفس صناعي",1000,None),
+("P-CLABSI","PICU","CLABSI",1.16,"1000 يوم خط مركزي",1000,None),
+("P-CAUTI","PICU","CAUTI",0.76,"1000 يوم قسطرة بولية",1000,None),
+("P-PEDVAE","PICU","Ped VAE",1.32,"1000 يوم تنفس صناعي",1000,None),
+("SSI-CSEC","SSI","CSEC",0.59,"100 عملية من النوع المحدد",100,None),
+("SSI-APPY","SSI","APPY",0.45,"100 عملية من النوع المحدد",100,None),
+("SSI-CHOL","SSI","CHOL",0.07,"100 عملية من النوع المحدد",100,None),
+("SSI-ORIF","SSI","ORIF",0.62,"100 عملية من النوع المحدد",100,None),
+("SSI-CABG","SSI","CABG",1.49,"100 عملية من النوع المحدد",100,None),
+("SSI-CARD","SSI","CARD",1.72,"100 عملية من النوع المحدد",100,None),
+("DE","Dialysis Events","DE Rate",1.52,"100 شهر-مريض",100,None),
+]
+def waqaya_catalog():
+    return [{"المجال":g,"المؤشر":name,"مرجع 2025":v,"لكل":u,"مؤشر الخطة المطابق رقمياً":k,"المصدر":WAQAYA_2025_SOURCE,"حالة المصدر":"بانتظار مطابقة التقرير الأصلي"} for _,g,name,v,u,factor,k in WAQAYA_2025]
 PLAN_OWNER="مكافحة العدوى / د. الوليد الرقيبة"
 STRATEGIC=[
 ("SO-01",52,"إطار HQI","نسبة الالتزام بنظافة اليدين"),
@@ -241,8 +262,8 @@ def ipc_donut(rows,title):
     gradient="conic-gradient("+",".join(parts)+")" if parts else "#e6edf2"
     html='<div class="ipc-viz ipc-donut-card"><div class="ipc-gauge" style="background:'+gradient+'"><div><strong>'+escape(fmt(total))+'</strong><span>الإجمالي</span></div></div><div class="ipc-donut-legend">'+(legend or '<div>لا توجد حالات مسجلة</div>')+'</div></div>'
     st.markdown(html,unsafe_allow_html=True)
-IPC_PAGES=["القيادة","التحليل التنفيذي","الأهداف والمبادرات","المستهدفات","الرصد والأداء","البرنامج الوقائي","المخاطر والتصحيح","الانحرافات والتكلفة","الموارد والاعتماد","التقارير والمراجع"]
-IPC_NAV_LABELS=dict(zip(IPC_PAGES,["01  القيادة التنفيذية","02  التحليل التنفيذي","03  الأهداف والمبادرات","04  المؤشرات والمستهدفات","05  الترصد والأداء","06  البرنامج الوقائي والتدريب","07  سجل المخاطر","08  الانحرافات والتكلفة","09  الموارد والاعتماد","10  التقارير التنفيذية"]))
+IPC_PAGES=["القيادة","التحليل التنفيذي","الأهداف والمبادرات","المستهدفات","الرصد والأداء","البرنامج الوقائي","المخاطر والتصحيح","الانحرافات والتكلفة","الموارد والاعتماد","التقارير والمراجع","المقارنات الوطنية"]
+IPC_NAV_LABELS=dict(zip(IPC_PAGES,["01  القيادة التنفيذية","02  التحليل التنفيذي","03  الأهداف والمبادرات","04  المؤشرات والمستهدفات","05  الترصد والأداء","06  البرنامج الوقائي والتدريب","07  سجل المخاطر","08  الانحرافات والتكلفة","09  الموارد والاعتماد","10  التقارير التنفيذية","11  المقارنات الوطنية 2025"]))
 IPC_STYLE="""<style>
 .stApp {background:#f5f7fa !important;background-image:none !important}
 [data-testid="stMainBlockContainer"], .block-container {max-width:1340px;padding-top:1.6rem;padding-bottom:2.5rem}
@@ -750,6 +771,13 @@ def render_operational_plan(connect,user,page=None):
                 st.dataframe(comp,hide_index=True,use_container_width=True)
                 st.download_button("تقرير الالتزام CSV",csv_bytes(comp),"IPC2027-compliance-selected.csv","text/csv")
         with tabs[2]:
+            matched=next((row for row in WAQAYA_2025 if row[6]==selected_k[0]),None)
+            if matched:
+                st.markdown("##### المقارنة الوطنية | وقاية 2025")
+                ipc_cards([("مرجع وقاية",fmt(matched[3]),matched[1],None),("الوطني في الخطة",fmt(n),"2027",None),("مستهدف الفترة",fmt(t),"2027",None),("الأساس",fmt(b),"2026",None)])
+                st.caption("تطابق رقمي؛ تحقق من نطاق العناية ووحدة المعدل قبل المقارنة بنتيجة التجمع.")
+            elif selected_k[0]==61:
+                st.caption("VAE للبالغين: 2.57 في البيانات المرسلة؛ لا يستخدم بديلاً عن PVAP أو مستهدف QFR-35.")
             st.markdown("##### موقع التجمع بين الشرائح")
             peer=get("peer:"+str(selected_k[0]))
             ipc_peer_bands(peer,a,d,unit)
@@ -1041,6 +1069,46 @@ def render_operational_plan(connect,user,page=None):
             st.write("الالتزام الوطني السنوي: "+("ملتزم" if (annual_actual>=x["n"] if direction(k)=="up" else annual_actual<=x["n"]) else "غير ملتزم"))
         st.caption("المقارنة تستخدم الأرقام الجدولية من الملف الرئيسي؛ لا تعتبر بلوغ الجدول إثباتاً لبلوغ الحد النصي عند اختلافهما.")
         st.caption("المعدلات تجمع البسط والمقام، لا متوسط النتائج الشهرية. لا تعرض نتيجة الربع أو السنة دون اكتمال الأشهر؛ النتيجة المباشرة تحتاج إدخال كل فترة على حدة. قاعدة تساوي الأساس والمستهدف (100 عند بلوغه وإلا 0) مقترحة للمراجعة.")
+    elif page=="المقارنات الوطنية":
+        st.subheader("National KSA Benchmark | Waqaya 2025")
+        ipc_cards([("المقارنات المرجعية","15","خمسة مجالات",None),("العناية المركزة","8","Adult / NICU / PICU",None),("العمليات الجراحية","6","SSI",None),("الغسيل الكلوي","1","DE Rate",None)])
+        st.caption("القيم كما أرسلها القسم؛ نسخة التقرير السنوي الأصلية لم تتحقق بعد. وحدات الحساب وفق دليل الترصد 2026 وتحتاج مطابقة جداول التقرير.")
+        group=st.radio("مجال الترصد",list(dict.fromkeys(r[1] for r in WAQAYA_2025)),horizontal=True,key="ipc27_waq_group")
+        items=[r for r in WAQAYA_2025 if r[1]==group]
+        # Show categories and units separately; no combined ranking of unlike infections.
+        html='<div class="ipc-kpi-grid">'
+        for bid,g,name,value,unit,factor,link in items:
+            html+='<div class="ipc-kpi"><div class="code">'+escape(g)+'</div><div class="name">'+escape(name)+'</div><div class="number" style="font-size:30px;font-weight:800;color:#137c80;direction:ltr;text-align:right">'+f"{value:.2f}"+'</div><div class="meta">لكل '+escape(unit)+'</div></div>'
+        st.markdown(html+'</div>',unsafe_allow_html=True)
+        item=st.selectbox("اختر المؤشر للتحليل",items,format_func=lambda r:r[2],key="ipc27_waq_item")
+        bid,g,name,benchmark,unit,factor,link=item
+        if link is not None:
+            pk=next(k for k in KPIS if k[0]==link)
+            x=cfg(pk)
+            ipc_cards([("مرجع 2025",fmt(benchmark),g,None),("خط أساس 2026",fmt(x["b"]),"ملف الخطة",None),("الوطني 2027",fmt(x["n"]),"ملف الخطة",None),("مستهدف 2027",fmt(final(pk)),"ملف الخطة",None)])
+            ipc_trend([{"period":"2025","series":"مرجع وقاية","value":benchmark},{"period":"2026","series":"المستهدف","value":x["b"]}]+[{"period":f"Q{q}","series":"المستهدف","value":v} for q,v in enumerate(x["plan_q"],1)],"المرجع ومسار الخطة",unit,["2025","2026","Q1","Q2","Q3","Q4"])
+            st.caption("ربط رقمي بالمؤشر "+str(link)+"؛ المقارنة المباشرة مشروطة بتطابق نطاق الترصد.")
+        elif bid=="A-VAE":
+            st.caption("VAE لا يساوي PVAP؛ يبقى مستهدف المؤشر 61 في ملف الخطة دون تغيير.")
+        st.subheader("حاسبة المعدلات والمقارنة")
+        st.caption("أداة حساب فورية متاحة للجميع؛ لا تحفظ البيانات ولا تدخل في نتيجة الخطة الرسمية.")
+        cols=st.columns(2)
+        events=cols[0].number_input("عدد الحالات أو الأحداث",min_value=0,step=1,key="ipc27_waq_n_"+bid)
+        exposure=cols[1].number_input("المقام: "+unit.split(" ",1)[1],min_value=0,step=1,key="ipc27_waq_d_"+bid)
+        same=st.checkbox("نفس تعريف الحالة ونطاق الترصد والمقام، مع مراعاة فئة الوزن / نوع العملية / الخطورة عند الانطباق",key="ipc27_waq_scope_"+bid)
+        result_value=events/exposure*factor if exposure>0 else None
+        if result_value is not None and same:
+            delta=result_value-benchmark
+            ipc_cards([("المعدل المحسوب",fmt(result_value),"لكل "+unit,None),("المرجع الوطني",fmt(benchmark),"2025 · القيمة المرسلة",None),("الفرق عن المرجع",fmt(delta),"المعدل − المرجع",None),("نسبة المعدل إلى المرجع",fmt(result_value/benchmark)+"×","مقارنة وصفية",None)])
+            ipc_bars([{"label":"المعدل المحسوب","value":result_value},{"label":"مرجع وقاية 2025","value":benchmark}],"مقارنة المعدل بالمرجع","لكل "+unit,["المعدل المحسوب","مرجع وقاية 2025"])
+            st.caption("المعدل "+("أعلى من" if delta>1e-10 else "أقل من" if delta< -1e-10 else "مساوٍ لـ")+" المرجع المرسل؛ المقارنة الوصفية ليست حكماً تنظيمياً ولا مقارنة معدلة للخطورة.")
+        elif result_value is not None:
+            st.metric("المعدل المحسوب",fmt(result_value))
+            st.caption("أكد تطابق نطاق القياس قبل المقارنة.")
+        else:st.caption("أدخل مقاماً أكبر من صفر.")
+        with st.expander("المكتبة المرجعية كاملة",expanded=False):
+            st.dataframe(waqaya_catalog(),hide_index=True,use_container_width=True)
+        st.download_button("تنزيل المقارنات الوطنية CSV",csv_bytes(waqaya_catalog()),"Waqaya2025-KSA-Benchmarks.csv","text/csv",use_container_width=True)
     elif page=="البرنامج الوقائي":
         st.subheader("خطة IPC السنوية المبنية على المخاطر | ICRA")
         st.caption("تقييم مخاطر العدوى وتحديد الأولويات والتدخلات.")
@@ -1479,9 +1547,11 @@ def render_operational_plan(connect,user,page=None):
         st.download_button("تقرير بلوغ الأهداف السنوية والحدود النصية CSV",csv_bytes(annual_rows),"IPC2027-annual-goals.csv","text/csv",use_container_width=True)
         deviations=public_deviations()
         st.download_button("سجل الانحرافات والتصحيح والتكلفة CSV",csv_bytes(deviations),"IPC2027-deviations-costs.csv","text/csv",use_container_width=True)
+        benchmark_rows=waqaya_catalog()
+        st.download_button("المقارنات الوطنية وقاية 2025 CSV",csv_bytes(benchmark_rows),"Waqaya2025-KSA-Benchmarks.csv","text/csv",use_container_width=True)
         package=io.BytesIO()
         with zipfile.ZipFile(package,"w",compression=zipfile.ZIP_DEFLATED) as z:
-            for name,data in [("targets-DRAFT.csv",draft),("quarterly.csv",rows),("monthly.csv",monthly),("initiatives.csv",plan),("achievement.csv",achievement_rows),("compliance.csv",compliance_rows),("annual-goals.csv",annual_rows),("deviations-costs.csv",deviations),(f"committee-{month:02d}.csv",committee)]:
+            for name,data in [("targets-DRAFT.csv",draft),("quarterly.csv",rows),("monthly.csv",monthly),("initiatives.csv",plan),("achievement.csv",achievement_rows),("compliance.csv",compliance_rows),("annual-goals.csv",annual_rows),("deviations-costs.csv",deviations),("Waqaya2025-KSA-Benchmarks.csv",benchmark_rows),(f"committee-{month:02d}.csv",committee)]:
                 z.writestr(name,csv_bytes(data))
         st.download_button("تنزيل حزمة التقارير الداخلية كاملة ZIP",package.getvalue(),"IPC2027-internal-reports.zip","application/zip",use_container_width=True)
         st.markdown("#### 2. معاينة التقارير")
