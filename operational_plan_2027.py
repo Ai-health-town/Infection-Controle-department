@@ -3,7 +3,7 @@
 import streamlit as st
 import json, csv, io, math, datetime, calendar, zipfile
 
-IPC_RELEASE = "2026.12.03-r27"
+IPC_RELEASE = "2026.12.03-r28"
 PLAN_SOURCE = "IPC_Operational Plan 2027.pptx"
 PLAN_VERSION = "IPC-2027-source-2026-11-30"
 from html import escape
@@ -195,15 +195,15 @@ def ipc_trend(rows,title,unit="قيمة المؤشر",periods=None):
     lo=min(vals);hi=max(vals);span=hi-lo or max(abs(hi)*.15,.1)
     ymin=max(0,lo-span*.16);ymax=hi+span*.20
     if ymax<=ymin:ymax=ymin+1
-    W=760;H=260;L=64;R=35;T=24;B=42
+    W=760 if len(periods)>6 else 640;H=270;L=66;R=40;T=30;B=42
     def xx(i):return L+(W-L-R)*i/max(1,len(periods)-1)
     def yy(v):return T+(H-T-B)*(ymax-v)/(ymax-ymin)
     svg=f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="100%" role="img" aria-label="مسار المؤشر" style="display:block;overflow:visible;font-family:Arial,sans-serif">'
     for i in range(5):
         v=ymin+(ymax-ymin)*i/4;y=yy(v)
-        svg+=f'<line x1="{L}" x2="{W-R}" y1="{y}" y2="{y}" stroke="#e6edf2"/><text x="{L-9}" y="{y+4}" fill="#65798a" font-size="12" text-anchor="end">{escape(fmt(round(v,3)))}</text>'
+        svg+=f'<line x1="{L}" x2="{W-R}" y1="{y}" y2="{y}" stroke="#e6edf2"/><text x="{L-9}" y="{y+4}" fill="#65798a" font-size="14" text-anchor="end">{escape(fmt(round(v,3)))}</text>'
     for i,p in enumerate(periods):
-        svg+=f'<text x="{xx(i)}" y="{H-13}" text-anchor="middle" font-size="12" fill="#536b78">{escape(str(p))}</text>'
+        svg+=f'<text x="{xx(i)}" y="{H-13}" text-anchor="middle" font-size="14" fill="#536b78">{escape(str(p))}</text>'
     for name,data in groups.items():
         color=colors[name];segments=[];segment=[]
         for i,p in enumerate(periods):
@@ -223,10 +223,10 @@ def ipc_trend(rows,title,unit="قيمة المؤشر",periods=None):
                 label=fmt(v)+("%" if unit=="%" else "")
                 svg+=f'<circle cx="{xx(i)}" cy="{yy(v)}" r="4.5" fill="{color}" stroke="white" stroke-width="1.5"><title>{escape(name+" · "+str(p)+" · "+label)}</title></circle>'
                 if name in ("المستهدف","المستهدف الافتراضي") and len(periods)<=5:
-                    svg+=f'<text x="{xx(i)}" y="{yy(v)-12}" font-size="12" font-weight="700" fill="{color}" text-anchor="middle">{escape(label)}</text>'
+                    svg+=f'<text x="{xx(i)}" y="{yy(v)-12}" font-size="14" font-weight="700" fill="{color}" text-anchor="middle">{escape(label)}</text>'
     svg+='</svg>'
     legend='<div class="ipc-viz-legend">'+''.join(f'<span><i style="background:{colors[name]}"></i>{escape(name)}</span>' for name,data in groups.items() if any(v is not None for v in data.values()))+'</div>'
-    st.markdown('<div class="ipc-viz"><div class="ipc-viz-unit">'+escape(unit)+'</div>'+svg+legend+'</div>',unsafe_allow_html=True)
+    st.markdown('<div class="ipc-viz"><div class="ipc-viz-unit">'+escape(unit)+'</div><div class="ipc-trend-scroll">'+svg+'</div>'+legend+'</div>',unsafe_allow_html=True)
 def ipc_matrix(rows,title,x_order,y_order=None):
     if title:st.markdown("##### "+title)
     if not rows:st.markdown('<div class="ipc-viz-empty">لا توجد بيانات</div>',unsafe_allow_html=True);return
@@ -240,7 +240,7 @@ def ipc_matrix(rows,title,x_order,y_order=None):
             state=lookup.get((label,period),"لا نتيجة")
             color=STATE_COLORS.get(state,"#8595a5")
             symbol={"محقق":"✓","مكتمل":"✓","متوفر":"✓","مستوفى":"✓","غير محقق":"!","متعثر":"!","متأخر":"!","لم ترد نتيجة":"!","يحتاج استكمال":"!","جارٍ":"◐"}.get(state,"—")
-            html+='<td><span title="'+escape(state,quote=True)+'" style="background:'+color+'22;color:'+color+';border:1px solid '+color+'44">'+symbol+'</span></td>'
+            html+='<td><span title="'+escape(state,quote=True)+'" style="background:'+color+'22;color:'+("#647586" if state in ("غير مستحق","لم يبدأ","لا نتيجة") else color)+';border:1px solid '+color+'44">'+symbol+'</span></td>'
         html+='</tr>'
     html+='</tbody></table></div><div class="ipc-viz-legend">'+''.join('<span><i style="background:'+STATE_COLORS.get(state,"#8595a5")+'"></i>'+escape(state)+'</span>' for state in states)+'</div></div>'
     st.markdown(html,unsafe_allow_html=True)
@@ -350,7 +350,23 @@ IPC_STYLE="""<style>
 [data-testid="stSidebar"] [role="radiogroup"] label:has(input:checked){background:rgba(40,143,134,.26)!important}
 [data-testid="stMain"] [data-testid="stWidgetLabel"] p{font-size:14px!important;color:#18374a!important;font-weight:600!important}
 @media(max-width:520px){.ipc-bar-series{flex-basis:53px;font-size:10px}.ipc-donut-card{gap:12px}.ipc-bar-row b{font-size:12px}}
+
+.ipc-trend-scroll{overflow-x:auto;padding:2px 0 5px;direction:ltr}.ipc-trend-scroll svg{min-width:440px;max-width:100%;height:auto}
+[data-testid="stMain"] [role="tablist"]{overflow-x:auto;white-space:nowrap}
+[data-testid="stMain"] [role="tab"]{font-size:14px!important;min-height:44px}
+[data-testid="stMain"] [role="tab"][aria-selected="true"]{background:#e6f2f2!important;border-radius:8px 8px 0 0}
+[data-testid="stMain"] [data-testid="stForm"]{padding:18px!important}
+[data-testid="stMain"] [data-testid="stWidgetLabel"] p{line-height:1.6!important}
+[data-testid="stMain"] [data-testid="stFormSubmitButton"] button{font-weight:700;min-height:44px}
+@media(max-width:520px){.ipc-trend-scroll svg{min-width:410px}[data-testid="stMain"] [data-testid="stForm"]{padding:10px!important}.ipc-card .note{font-size:12px}}
 </style>"""
+def ipc_date(label,stored="",disabled=False):
+    try:
+        value=datetime.date.fromisoformat(stored) if stored else None
+    except (ValueError,TypeError):
+        return st.text_input(label+" YYYY-MM-DD",str(stored or ""),disabled=disabled)
+    chosen=st.date_input(label,value=value,min_value=datetime.date(2020,1,1),max_value=datetime.date(2100,12,31),format="YYYY-MM-DD",disabled=disabled)
+    return chosen.isoformat() if chosen else ""
 def ipc_cards(items):
     html='<div class="ipc-grid">'
     for label,value,note,progress in items:
@@ -586,7 +602,7 @@ def render_operational_plan(connect,user,page=None):
             page=st.radio("أقسام الخطة التشغيلية",IPC_PAGES,format_func=lambda p:IPC_NAV_LABELS[p],key="ipc27_page",label_visibility="collapsed")
     st.markdown('<div class="ipc-header"><div><div class="ipc-kicker">QASSIM HEALTH CLUSTER · IPC</div><h1>الخطة التشغيلية لمكافحة العدوى</h1><div class="ipc-sub">'+escape(IPC_NAV_LABELS[page][4:])+' · تجمع القصيم الصحي</div></div><div class="ipc-year">2027</div></div>',unsafe_allow_html=True)
     if page=="القيادة":
-        q=st.selectbox("الربع المعروض",[1,2,3,4],key="ipc27_dashq")
+        q=st.radio("الفترة",[1,2,3,4],format_func=lambda q:f"Q{q}",horizontal=True,key="ipc27_dashq")
         ms=milestones();done=sum(v.get("status")=="مكتمل" for _,_,v in ms)
         ready=sum(final(k) is not None for k in KPIS)
         measured=sum(quarter(k,q) is not None for k in KPIS)
@@ -852,13 +868,13 @@ def render_operational_plan(connect,user,page=None):
                     state=st.selectbox("الحالة",options,index=options.index(v.get("status","لم يبدأ")),disabled=not editor)
                     evidence=st.text_input("مرجع دليل الإنجاز (رقم تقرير/مسار داخلي دون بيانات مرضى)",v.get("evidence",""),disabled=not editor)
                     note=st.text_area("ملاحظات / عائق",v.get("note",""),disabled=not editor)
-                    if st.form_submit_button("حفظ المعلم",disabled=not editor):
+                    if st.form_submit_button("حفظ المعلم",disabled=not editor,type="primary",use_container_width=True):
                         if state=="مكتمل" and not evidence.strip():st.error("دليل الإنجاز مطلوب")
                         else:save(f"milestone:{p[0]}:{q}",{"status":state,"evidence":evidence,"note":note})
     elif page=="المستهدفات":
         k=st.selectbox("المؤشر",KPIS,format_func=lambda k:f"{k[0]} | {k[4]}")
         x=get("kpi:"+str(k[0]))
-        st.write(f"{k[1]} | {k[2]} | {k[3]} | {k[10]}")
+        st.caption(f"{k[1]} · {k[2]} · {k[3]}")
         guidance,reference,caution=KPI_GUIDANCE[k[0]]
         with st.expander("تعريف المؤشر وطريقة القياس"):
             st.write(guidance)
@@ -881,7 +897,7 @@ def render_operational_plan(connect,user,page=None):
                     audit.append({"المؤشر":item[0],"المحسوب في الملف (نص الخلية)":cell,"التغير من الأساس إلى الحد النصي":round(goal_t-base,4),"السنوي في الجدول":annual_t,"الحد النصي":goal_t,"فرق الجدول عن النص":round(annual_t-goal_t,4),"النتيجة بافتراض مرجع 100% أو صفر":round(expected,4),"المراجعة":"خلية ملتبسة؛ توثيق مطلوب" if item[0]==58 else "فرق دقة أو تقريب يحتاج مراجعة" if annual_t!=goal_t else "متطابق جدولياً ونصياً"})
                 st.dataframe(audit,hide_index=True,use_container_width=True)
                 st.caption("الافتراض الحسابي 100% لنظافة اليدين وصفر لبقية المؤشرات يستنتج من صياغة الأهداف فقط، وليس قيمة مرجعية معتمدة من الشركة. لا يستبدل أي رقم من الملف. عمود المحسوب يبدو في معظم الصفوف مقدار التحسن لا المستهدف المحسوب؛ خلية 58 تحتاج تصحيحاً من صاحب الملف.")
-            st.subheader("مستهدفات 2027")
+            st.markdown("##### جدول المؤشرات السبعة")
             st.dataframe([{"المؤشر":k[4],"الأساس 2026":PLAN_VALUES[k[0]][0],"الوطني":PLAN_VALUES[k[0]][1],"مستهدف 2027":PLAN_VALUES[k[0]][2],"Q1":PLAN_VALUES[k[0]][3][0],"Q2":PLAN_VALUES[k[0]][3][1],"Q3":PLAN_VALUES[k[0]][3][2],"Q4":PLAN_VALUES[k[0]][3][3]} for k in KPIS],hide_index=True,use_container_width=True)
             with st.expander("ملاحظات التوثيق والمراجعة الحسابية"):
                 st.write("الأساس من الملف؛ يلزم التحقق من إقفال 2026 قبل الرفع. القيم المرجعية غير واردة صراحة. توجد فروق بين الأهداف النصية والجدول، خاصة 63 وخلية المحسوب 58.")
@@ -900,7 +916,7 @@ def render_operational_plan(connect,user,page=None):
                 reference_source=st.text_input("مرجع القيمة المرجعية المعتمدة من الشركة",x.get("reference_source",""),disabled=not editor)
                 reconciliation=st.text_area("مرجع مراجعة المحسوب والفرق بين الجدول والهدف النصي وتأكيد المستهدف النهائي",x.get("reconciliation",""),disabled=not editor)
                 verified=st.checkbox("تحققت من بطاقة المؤشر ووحدته واتجاهه ونطاقه وفق الملف الجديد",bool(y.get("measurement_verified")),disabled=not editor)
-                if st.form_submit_button("حفظ توثيق المؤشر",disabled=not editor):
+                if st.form_submit_button("حفظ توثيق المؤشر",disabled=not editor,type="primary",use_container_width=True):
                     try:
                         R=parse_num(r)
                         if verified and (not card.strip() or not unit.strip() or "تحدد" in unit):raise ValueError("أكمل مرجع البطاقة والوحدة والنطاق")
@@ -927,7 +943,7 @@ def render_operational_plan(connect,user,page=None):
                     pf=st.number_input("معامل المعدل",min_value=1,value=int(prep.get("factor",100 if k[0]==52 else 1000)),disabled=not editor)
                     pt=st.text_area("بيانات الأشهر CSV بدون رأس",prep.get("text",""),height=150,disabled=not editor)
                     ps=st.text_input("مصدر البيانات ونطاقها",prep.get("source",""),disabled=not editor)
-                    if st.form_submit_button("حفظ مسودة بيانات 2026",disabled=not editor):
+                    if st.form_submit_button("حفظ مسودة بيانات 2026",disabled=not editor,type="primary",use_container_width=True):
                         try:
                             seen=set()
                             for line in pt.splitlines():
@@ -978,7 +994,7 @@ def render_operational_plan(connect,user,page=None):
                 p12=fields[0].text_input("حد الشريحة 1 / 2",str(peer.get("p12","")),disabled=not editor)
                 p23=fields[1].text_input("حد الشريحة 2 / 3",str(peer.get("p23","")),disabled=not editor)
                 p34=fields[2].text_input("حد الشريحة 3 / 4",str(peer.get("p34","")),disabled=not editor)
-                if st.form_submit_button("تثبيت حدود المعيار المقارن",disabled=not editor):
+                if st.form_submit_button("تثبيت حدود المعيار المقارن",disabled=not editor,type="primary",use_container_width=True):
                     try:
                         a,b,c=map(parse_num,(p12,p23,p34))
                         if None in (a,b,c) or not cohort.strip() or not peer_source.strip() or not cfg(k):raise ValueError("يلزم تعريف مؤشر موثق ومجموعة ومصدر وحدود الشرائح")
@@ -1029,7 +1045,7 @@ def render_operational_plan(connect,user,page=None):
                 n=st.text_input("النتيجة المعتمدة" if direct else "البسط / العدد المجمع",str(v.get("a" if direct else "n","")),disabled=not editor)
                 d=st.text_input("المقام المجمع",str(v.get("d","")),disabled=not editor) if mode=="ratio" else ""
                 source=st.text_input("مرجع التقرير المجمع والتحقق من النطاق",v.get("source",""),disabled=not editor)
-                if st.form_submit_button("حفظ القياس",disabled=not editor):
+                if st.form_submit_button("حفظ القياس",disabled=not editor,type="primary",use_container_width=True):
                     try:
                         N,D=parse_num(n),parse_num(d)
                         if N is None or not source.strip() or (mode=="ratio" and D is None):raise ValueError("النتيجة ومرجعها والمقام عند انطباقه مطلوبة")
@@ -1051,7 +1067,7 @@ def render_operational_plan(connect,user,page=None):
                 timely=st.checkbox("تحققت من التوقيت ودورية البطاقة",vv.get("timely",False),disabled=not editor)
                 evidence=st.text_input("مرجع التحقق المجمع",vv.get("evidence",""),disabled=not editor)
                 correction=st.text_area("الفجوات أو الإجراء التصحيحي",vv.get("correction",""),disabled=not editor)
-                if st.form_submit_button("حفظ تحقق جودة البيانات",disabled=not editor):
+                if st.form_submit_button("حفظ تحقق جودة البيانات",disabled=not editor,type="primary",use_container_width=True):
                     if not evidence.strip() or (not all((complete,accurate,timely)) and not correction.strip()):st.error("مرجع التحقق مطلوب وبيان معالجة الفجوات عند وجودها")
                     else:save(vk,{"complete":complete,"accurate":accurate,"timely":timely,"evidence":evidence,"correction":correction})
             if all(vv.get(z) for z in ("complete","accurate","timely","evidence")):st.success("تم توثيق التحقق لهذا الربع")
@@ -1137,7 +1153,7 @@ def render_operational_plan(connect,user,page=None):
                 owner=st.text_input("المسؤول",v.get("owner",""),disabled=not editor)
                 due=st.text_input("الإطار الزمني أو موعد الاستحقاق",v.get("due",""),disabled=not editor)
                 eval_method=st.text_area("طريقة تقييم الأثر ودوريته",v.get("eval",""),disabled=not editor)
-                if st.form_submit_button("حفظ تقييم ICRA",disabled=not editor):
+                if st.form_submit_button("حفظ تقييم ICRA",disabled=not editor,type="primary",use_container_width=True):
                     if not source.strip() or (applicable and not all(z.strip() for z in (intervention,owner,due,eval_method))):st.error("أكمل دليل المراجعة، والتدخل والمالك والمدة والتقييم عند الانطباق")
                     else:save("icra:"+domain[0],{"applicable":applicable,"source":source,"p":p,"i":i,"w":w,"intervention":intervention,"owner":owner,"due":due,"eval":eval_method})
             icra=[]
@@ -1163,7 +1179,7 @@ def render_operational_plan(connect,user,page=None):
                 passed=st.text_input("عدد من اجتازوا تقييم الكفاءة",str(v.get("passed") if v.get("passed") is not None else ""),disabled=not editor)
                 method=st.text_input("طريقة التقييم النظري/العملي والمالك",v.get("method",""),disabled=not editor)
                 evidence=st.text_input("مرجع الدليل المجمع دون أسماء",v.get("evidence",""),disabled=not editor)
-                if st.form_submit_button("حفظ التدريب",disabled=not editor):
+                if st.form_submit_button("حفظ التدريب",disabled=not editor,type="primary",use_container_width=True):
                     try:
                         P,T,A,C=map(parse_num,(planned,trained,assessed,passed))
                         if P is None or P<=0 or any(z is not None and z%1 for z in (P,T,A,C)):raise ValueError("أدخل أعداداً صحيحة ومستهدفاً موجباً")
@@ -1194,7 +1210,7 @@ def render_operational_plan(connect,user,page=None):
                 ds=st.text_input(item[3],str(v.get("d") if v.get("d") is not None else ""),disabled=not editor) if item[3] else ""
                 state=st.selectbox("حالة البيانات",["غير متوفرة","نتيجة موثقة","غير منطبق"],index=["غير متوفرة","نتيجة موثقة","غير منطبق"].index(v.get("state","غير متوفرة")),disabled=not editor)
                 source=st.text_input("مرجع التحقق والنطاق – "+item[4],v.get("source",""),disabled=not editor)
-                if st.form_submit_button("حفظ متابعة البرنامج",disabled=not editor):
+                if st.form_submit_button("حفظ متابعة البرنامج",disabled=not editor,type="primary",use_container_width=True):
                     try:
                         N,D=map(parse_num,(ns,ds))
                         if state!="غير متوفرة" and not source.strip():raise ValueError("مرجع التحقق أو سبب عدم الانطباق مطلوب")
@@ -1237,7 +1253,7 @@ def render_operational_plan(connect,user,page=None):
                     b=st.slider("الأثر",1,5,v.get("impact",impact),disabled=not editor)
                     closed=st.checkbox("مغلق بعد التحقق",v.get("closed",False),disabled=not editor)
                     ev=st.text_input("دليل المعالجة",v.get("evidence",""),disabled=not editor)
-                    if st.form_submit_button("حفظ تقييم الخطر",disabled=not editor):
+                    if st.form_submit_button("حفظ تقييم الخطر",disabled=not editor,type="primary",use_container_width=True):
                         if closed and not ev.strip():st.error("دليل الإغلاق مطلوب")
                         else:save("risk:"+rid,{"prob":a,"impact":b,"closed":closed,"evidence":ev})
         st.caption("تُدار الإجراءات التصحيحية ومتابعة التكلفة في صفحة الانحرافات والتكلفة، باستخدام نفس السجلات السابقة.")
@@ -1296,7 +1312,7 @@ def render_operational_plan(connect,user,page=None):
                 st.dataframe([{k:r[k] for k in ("المؤشر","الفترة","النتيجة","المستهدف","الفجوة","التحقيق %","الالتزام الوطني","سبب التنبيه","الحالة","المالك","الموعد","التقديري الإضافي (ر.س)","الفعلي الإضافي (ر.س)","استعادة الأداء")} for r in selected],hide_index=True,use_container_width=True)
             else:st.info("لا توجد حالات في هذا العرض حالياً. لا يعني ذلك اكتمال القياس أو تحقق المستهدفات.")
         with edit_tab:
-            st.subheader("تسجيل أو تحديث خطة التصحيح")
+            st.subheader("خطة التصحيح" if editor else "إضافة مقترح")
             k=st.selectbox("المؤشر المتأثر",KPIS,format_func=lambda k:str(k[0])+" · "+k[4],key="ipc27_dev_k")
             p=st.selectbox("الفترة",[1,2,3,4,"Y"],format_func=lambda p:"النتيجة السنوية" if p=="Y" else f"Q{p}",key="ipc27_dev_p")
             key=f"car:{k[0]}:{p}";v=get(key);x=cfg(k);d=direction(k)
@@ -1309,12 +1325,13 @@ def render_operational_plan(connect,user,page=None):
             row=next((r for r in dev if r["_key"]==key),None)
             if row:st.write(row["سبب التنبيه"]+" | الالتزام: "+row["الالتزام الوطني"])
             st.caption("يمكن إعداد خطة استباقية قبل الاستحقاق، لكن لا يعد المؤشر متعثراً دون قياس. إغلاق الإجراء لا يمحو إخفاق الفترة الأصلية.")
-            l,r=st.columns(2)
-            with l:
-                ipc_bars([{"label":label,"value":value} for label,value in (("المستهدف الأصلي",t),("النتيجة الأصلية",a),("مستهدف التحقق",v.get("follow_target")),("نتيجة التحقق",v.get("follow_value")))],"مقارنة الأداء قبل التدخل وبعده",x.get("unit","قيمة المؤشر"),["المستهدف الأصلي","النتيجة الأصلية","مستهدف التحقق","نتيجة التحقق"])
-            with r:
-                ipc_bars([{"label":label,"value":v.get(field)} for label,field in (("التقديرية","estimate"),("المعتمدة","budget"),("الفعلية","spent"))],"تكلفة الإجراء المحدد","ر.س",["التقديرية","المعتمدة","الفعلية"])
-            st.caption("المقارنة تتطلب قياساً مماثلاً قبل التدخل وبعده.")
+            with st.expander("مقارنة الأداء والتكلفة"):
+                l,r=st.columns(2)
+                with l:
+                    ipc_bars([{"label":label,"value":value} for label,value in (("المستهدف الأصلي",t),("النتيجة الأصلية",a),("مستهدف التحقق",v.get("follow_target")),("نتيجة التحقق",v.get("follow_value")))],"مقارنة الأداء قبل التدخل وبعده",x.get("unit","قيمة المؤشر"),["المستهدف الأصلي","النتيجة الأصلية","مستهدف التحقق","نتيجة التحقق"])
+                with r:
+                    ipc_bars([{"label":label,"value":v.get(field)} for label,field in (("التقديرية","estimate"),("المعتمدة","budget"),("الفعلية","spent"))],"تكلفة الإجراء المحدد","ر.س",["التقديرية","المعتمدة","الفعلية"])
+                st.caption("المقارنة تتطلب قياساً مماثلاً قبل التدخل وبعده.")
             if editor:
                 submitted=[]
                 for record_key,(draft,revision) in records.items():
@@ -1331,12 +1348,13 @@ def render_operational_plan(connect,user,page=None):
                 with st.form("ipc27_"+pk):
                     cause=st.text_area("السبب والفجوة",pv.get("cause",""))
                     action=st.text_area("الإجراء المقترح",pv.get("action",""))
-                    owner=st.text_input("المسؤول المقترح",pv.get("owner",""))
-                    due=st.text_input("الموعد YYYY-MM-DD",pv.get("due",""))
+                    left,right=st.columns(2)
+                    with left:owner=st.text_input("المسؤول المقترح",pv.get("owner",""))
+                    with right:due=ipc_date("الموعد المقترح",pv.get("due",""))
                     resource=st.text_input("الموارد والكمية",pv.get("resource_detail",""))
                     estimate=st.text_input("التكلفة التقديرية (ر.س)",str(pv["estimate"]) if pv.get("estimate") is not None else "")
                     reference=st.text_input("مرجع التقدير",pv.get("finance_ref",""))
-                    if st.form_submit_button("حفظ وإرسال لرئيس القسم"):
+                    if st.form_submit_button("حفظ وإرسال لرئيس القسم",type="primary",use_container_width=True):
                         try:
                             if not all(z.strip() for z in (cause,action,owner,due)):raise ValueError("أكمل السبب والإجراء والمسؤول والموعد")
                             datetime.date.fromisoformat(due)
@@ -1353,33 +1371,37 @@ def render_operational_plan(connect,user,page=None):
                 return
             def numeric_text(name):return str(v[name]) if v.get(name) is not None else ""
             with st.form("ipc27_"+key):
+                st.markdown("##### 01 · تفاصيل الإجراء")
                 cause=st.text_area("تحليل السبب الجذري والفجوة",v.get("cause",""),disabled=not editor)
                 action=st.text_area("الإجراء التصحيحي والمخرج القابل للتحقق",v.get("action",""),disabled=not editor)
-                owner=st.text_input("مالك الإجراء",v.get("owner",""),disabled=not editor)
-                due=st.text_input("موعد التنفيذ YYYY-MM-DD",v.get("due",""),disabled=not editor)
+                left,right=st.columns(2)
+                with left:owner=st.text_input("مالك الإجراء",v.get("owner",""),disabled=not editor)
+                with right:due=ipc_date("موعد التنفيذ",v.get("due",""),disabled=not editor)
                 priority=st.selectbox("أولوية التدخل",["عالية","متوسطة","منخفضة"],index=["عالية","متوسطة","منخفضة"].index(v.get("priority","عالية")),disabled=not editor)
                 projects=[""]+[pr[0] for pr in PROJECTS]
                 project=st.selectbox("المبادرة المرتبطة (اختياري)",projects,index=projects.index(v.get("project","")) if v.get("project","") in projects else 0,format_func=lambda z:"غير مرتبط" if not z else z+" · "+next(pr[2] for pr in PROJECTS if pr[0]==z),disabled=not editor)
-                st.markdown("#### الموارد والتكلفة الإضافية")
-                types=["غير محدد","بشرية","مالية","تقنية","أجهزة","عقود وخدمات","مرافق","لا مورد إضافي"]
-                resource_type=st.selectbox("نوع المورد",types,index=types.index(v.get("resource_type","غير محدد")) if v.get("resource_type") in types else 0,disabled=not editor)
-                resource_detail=st.text_input("وصف المورد والكمية وحالة التوفر",v.get("resource_detail",""),disabled=not editor)
-                funds=["غير محدد","تشغيلية","رأسمالية","يتطلب تمويلاً إضافياً","دون تكلفة إضافية","ضمن ميزانية مبادرة قائمة"]
-                funding=st.selectbox("مصدر التمويل",funds,index=funds.index(v.get("funding","غير محدد")) if v.get("funding") in funds else 0,disabled=not editor)
-                cols=st.columns(3)
-                estimate=cols[0].text_input("التقديرية (ر.س)",numeric_text("estimate"),disabled=not editor)
-                budget=cols[1].text_input("المعتمدة (ر.س)",numeric_text("budget"),disabled=not editor)
-                spent=cols[2].text_input("الفعلية (ر.س)",numeric_text("spent"),disabled=not editor)
-                finance_ref=st.text_input("مرجع تقدير / اعتماد / صرف التكلفة وتفسير التجاوز",v.get("finance_ref",""),disabled=not editor)
-                st.markdown("#### التحقق من الأثر والإغلاق")
-                states=["مفتوح","جارٍ","مغلق"]
-                state=st.selectbox("حالة تنفيذ الإجراء",states,index=states.index(v.get("status","مفتوح")) if v.get("status") in states else 0,disabled=not editor)
-                evidence=st.text_area("دليل إنجاز الإجراء",v.get("evidence",""),disabled=not editor)
-                follow_date=st.text_input("تاريخ القياس اللاحق YYYY-MM-DD",v.get("follow_date",""),disabled=not editor)
-                follow=st.text_input("النتيجة اللاحقة بنفس وحدة المؤشر",numeric_text("follow_value"),disabled=not editor)
-                ft=st.text_input("مستهدف فترة القياس اللاحق من المسار المعتمد",numeric_text("follow_target"),disabled=not editor)
-                follow_source=st.text_input("مرجع النتيجة والمستهدف والنطاق والفترة (قياس مماثل)",v.get("follow_source",""),disabled=not editor)
-                if st.form_submit_button("حفظ خطة التصحيح والتكلفة",disabled=not editor):
+                with st.expander("02 · الموارد والتكلفة"):
+                    st.markdown("#### الموارد والتكلفة الإضافية")
+                    types=["غير محدد","بشرية","مالية","تقنية","أجهزة","عقود وخدمات","مرافق","لا مورد إضافي"]
+                    resource_type=st.selectbox("نوع المورد",types,index=types.index(v.get("resource_type","غير محدد")) if v.get("resource_type") in types else 0,disabled=not editor)
+                    resource_detail=st.text_input("وصف المورد والكمية وحالة التوفر",v.get("resource_detail",""),disabled=not editor)
+                    funds=["غير محدد","تشغيلية","رأسمالية","يتطلب تمويلاً إضافياً","دون تكلفة إضافية","ضمن ميزانية مبادرة قائمة"]
+                    funding=st.selectbox("مصدر التمويل",funds,index=funds.index(v.get("funding","غير محدد")) if v.get("funding") in funds else 0,disabled=not editor)
+                    cols=st.columns(3)
+                    estimate=cols[0].text_input("التقديرية (ر.س)",numeric_text("estimate"),disabled=not editor)
+                    budget=cols[1].text_input("المعتمدة (ر.س)",numeric_text("budget"),disabled=not editor)
+                    spent=cols[2].text_input("الفعلية (ر.س)",numeric_text("spent"),disabled=not editor)
+                    finance_ref=st.text_input("مرجع تقدير / اعتماد / صرف التكلفة وتفسير التجاوز",v.get("finance_ref",""),disabled=not editor)
+                with st.expander("03 · التحقق والإغلاق"):
+                    st.markdown("#### التحقق من الأثر والإغلاق")
+                    states=["مفتوح","جارٍ","مغلق"]
+                    state=st.selectbox("حالة تنفيذ الإجراء",states,index=states.index(v.get("status","مفتوح")) if v.get("status") in states else 0,disabled=not editor)
+                    evidence=st.text_area("دليل إنجاز الإجراء",v.get("evidence",""),disabled=not editor)
+                    follow_date=ipc_date("تاريخ القياس اللاحق",v.get("follow_date",""),disabled=not editor)
+                    follow=st.text_input("النتيجة اللاحقة بنفس وحدة المؤشر",numeric_text("follow_value"),disabled=not editor)
+                    ft=st.text_input("مستهدف فترة القياس اللاحق من المسار المعتمد",numeric_text("follow_target"),disabled=not editor)
+                    follow_source=st.text_input("مرجع النتيجة والمستهدف والنطاق والفترة (قياس مماثل)",v.get("follow_source",""),disabled=not editor)
+                if st.form_submit_button("حفظ خطة التصحيح والتكلفة",disabled=not editor,type="primary",use_container_width=True):
                     try:
                         due_date=datetime.date.fromisoformat(due)
                         if not all(z.strip() for z in (cause,action,owner)):raise ValueError("استكمل السبب والإجراء والمالك والموعد")
@@ -1412,7 +1434,7 @@ def render_operational_plan(connect,user,page=None):
                 cost=st.text_input("التكلفة التقديرية بالريال (فارغ = غير محدد)",str(v.get("cost") if v.get("cost") is not None else ""),disabled=not editor)
                 funding=st.text_input("مصدر التمويل",v.get("funding",""),disabled=not editor)
                 avail=st.text_input("التوفر والاعتماديات",v.get("avail",""),disabled=not editor)
-                if st.form_submit_button("حفظ الموارد",disabled=not editor):
+                if st.form_submit_button("حفظ الموارد",disabled=not editor,type="primary",use_container_width=True):
                     try:save(key,{"qty":qty,"cost":parse_num(cost),"funding":funding,"avail":avail})
                     except ValueError as e:st.error(str(e))
             costs=[get("resource:"+p[0]).get("cost") for p in PROJECTS]
@@ -1433,7 +1455,7 @@ def render_operational_plan(connect,user,page=None):
                 risks=st.checkbox("تمت مراجعة معالجة المخاطر المرتفعة وملاكها",reviews.get("risks",False),disabled=not editor)
                 projects=st.checkbox("تمت مراجعة الملاك والمخرجات والتواريخ والمعالم",reviews.get("projects",False),disabled=not editor)
                 evidence=st.text_input("مرجع محضر المراجعة الداخلية",reviews.get("evidence",""),disabled=not editor)
-                if st.form_submit_button("حفظ مراجعة الجاهزية",disabled=not editor):
+                if st.form_submit_button("حفظ مراجعة الجاهزية",disabled=not editor,type="primary",use_container_width=True):
                     if get("approval").get("decision"):st.error("ألغ تسجيل الاعتماد أولاً")
                     elif any((links,financial,risks,projects)) and not evidence.strip():st.error("مرجع المراجعة مطلوب")
                     else:save("readiness:review",{"links":links,"financial":financial,"risks":risks,"projects":projects,"evidence":evidence,"source_version":PLAN_VERSION})
@@ -1450,16 +1472,16 @@ def render_operational_plan(connect,user,page=None):
                 coordinator=st.text_input("منسق الخطة والمسمى",a.get("coordinator",""),disabled=not editor)
                 sector=st.text_input("القطاع",a.get("sector",""),disabled=not editor)
                 ceo=st.text_input("الرئيس التنفيذي للتجمع",a.get("ceo",""),disabled=not editor)
-                prepared=st.text_input("تاريخ إعداد الخطة YYYY-MM-DD",a.get("prepared",""),disabled=not editor)
+                prepared=ipc_date("تاريخ إعداد الخطة",a.get("prepared",""),disabled=not editor)
                 plan_version=st.text_input("رقم إصدار الخطة المعتمدة (ليس إصدار البرنامج)",a.get("plan_version",""),disabled=not editor)
                 submission_owner=st.text_input("مسؤول الرفع: الاسم والمسمى",a.get("submission_owner",""),disabled=not editor)
                 contact=st.text_input("وسيلة التواصل الوظيفية لمسؤول الرفع",a.get("contact",""),disabled=not editor)
-                submission_date=st.text_input("تاريخ الرفع الفعلي إن تم YYYY-MM-DD",a.get("submission_date",""),disabled=not editor)
+                submission_date=ipc_date("تاريخ الرفع الفعلي",a.get("submission_date",""),disabled=not editor)
                 signatures=st.text_input("مرجع الإقرار الموقع: المنسق، مدير التخطيط والأداء، الرئيس التنفيذي",a.get("signatures",""),disabled=not editor)
-                rec=st.text_input("تاريخ توصية اللجنة التنفيذية YYYY-MM-DD",a.get("rec",""),disabled=not editor)
-                approved=st.text_input("تاريخ اعتماد المجلس التأسيسي YYYY-MM-DD",a.get("approved",""),disabled=not editor)
+                rec=ipc_date("تاريخ توصية اللجنة التنفيذية",a.get("rec",""),disabled=not editor)
+                approved=ipc_date("تاريخ اعتماد المجلس التأسيسي",a.get("approved",""),disabled=not editor)
                 decision=st.text_input("رقم قرار الاعتماد (اتركه فارغاً لإلغاء تسجيل الاعتماد)",a.get("decision",""),disabled=not editor)
-                if st.form_submit_button("حفظ بيانات الاعتماد",disabled=not editor):
+                if st.form_submit_button("حفظ بيانات الاعتماد",disabled=not editor,type="primary",use_container_width=True):
                     try:
                         if decision.strip():
                             if not ready or not all(z.strip() for z in (coordinator,sector,ceo,prepared,plan_version,submission_owner,contact,signatures,rec,approved)):raise ValueError("استكمل الجاهزية والبيانات التعريفية ومرجع الإقرار الموقع والتواريخ قبل تسجيل الاعتماد")
@@ -1484,8 +1506,8 @@ def render_operational_plan(connect,user,page=None):
             reason=st.text_area("تفسير الفجوة أو تراجع الأداء أو عدم توفر النتيجة",mv.get("reason",""),disabled=not editor)
             action=st.text_area("الإجراء التصحيحي ومتابعة إجراء الشهر السابق",mv.get("action",""),disabled=not editor)
             owner=st.text_input("مالك الإجراء",mv.get("owner",""),disabled=not editor)
-            due=st.text_input("موعد الإنجاز YYYY-MM-DD",mv.get("due",""),disabled=not editor)
-            if st.form_submit_button("حفظ مراجعة الشهر",disabled=not editor):
+            due=ipc_date("موعد الإنجاز",mv.get("due",""),disabled=not editor)
+            if st.form_submit_button("حفظ مراجعة الشهر",disabled=not editor,type="primary",use_container_width=True):
                 try:
                     t=parse_num(period_target)
                     if t is not None and (not target_source.strip() or not cfg(k)):raise ValueError("المستهدف الشهري يحتاج مرجعاً وتعريفاً موثقاً")
